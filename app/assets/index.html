@@ -365,6 +365,26 @@ body[data-theme="light"] .sheet:before{background:rgba(28,50,90,.18)}
 .coreFile{font:10px/1.7 ui-monospace,Menlo,monospace;color:var(--bl);word-break:break-all;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,.06)}
 .tweakVal{font-size:11px;color:var(--cy);font-weight:700}
 
+
+/* ===== v1.6：流畅度 ===== */
+.metric b,.kv b,.coreFile,.diagMeta span,.tweakVal{font-variant-numeric:tabular-nums}
+.metric,.ecoRow,.diagRow,.coreFile{contain:content}
+.card,.note,.grid,.coreGrp{content-visibility:auto;contain-intrinsic-size:auto 160px}
+.toast,.sheet{will-change:transform,opacity}
+body[data-perf="lite"] *{transition:none!important;animation:none!important}
+body[data-perf="lite"] .card,body[data-perf="lite"] .metric,body[data-perf="lite"] .hero,
+body[data-perf="lite"] .dock,body[data-perf="lite"] .sheet{box-shadow:none!important}
+body[data-perf="lite"] body,#view{background-image:none}
+.hint.blink{color:var(--cy)}
+.diffUp{color:var(--or)}.diffDown{color:var(--cy)}.diffFlat{color:var(--mut)}
+.diffRow{display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px dashed rgba(255,255,255,.07);font-size:11.5px}
+.diffRow b{flex:1;color:var(--txt);font-weight:650}
+.diffRow span{color:var(--mut);font-size:10.5px}
+.diffRow em{font-style:normal;font-weight:750;min-width:74px;text-align:right}
+
+.perfGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin:2px 0 4px}
+.perfGrid .btn{white-space:nowrap}
+
 </style>
 </head>
 <body>
@@ -422,7 +442,6 @@ function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'
 function ic(n,cls){return '<svg class="i '+(cls||'')+'"><use href="#i-'+n+'" xlink:href="#i-'+n+'"/></svg>';}
 function jsq(s){return String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;').replace(/\n/g,' ');}
 var TOAST_T=null;
-function toast(t){var e=$('toast');e.textContent=t;e.className='toast on';clearTimeout(TOAST_T);TOAST_T=setTimeout(function(){e.className='toast';},2200);}
 function openSheet(html){$('sheet').innerHTML=html;$('sheet').className='sheet on';$('mask').className='mask on';}
 function closeSheet(){$('sheet').className='sheet';$('mask').className='mask';}
 function openConfirm(title,msg,onOk,okText){
@@ -496,6 +515,8 @@ var S={
   probe:{},probeRaw:'',lastSample:0,
   probeItems:[],lastCollect:0,collectMs:0,readPath:'',readResult:'',
   histLive:false,histTimer:null,sys:{},ecoQuery:'',coreQuery:'',
+  collectBusy:false,collectQ:[],collectCount:0,snapshots:[],lite:false,lowPower:false,
+  nodeFavs:[],diffA:-1,diffB:-1,
   props:[],propQuery:'',propFavs:[],net:{},netItems:{},sensors:[],sensorSample:null,
   shortcutList:{},appInfoQ:'',appInfoSel:null,files:{},fileSize:null,
   bigList:[],typeList:[],level:{x:0,y:0,z:9.8},levelOn:false,
@@ -831,6 +852,18 @@ var COLLECT=[
 ];
 function collectAll(cb,opts){
   opts=opts||{};
+  S.collectQ=S.collectQ||[];
+  if(cb)S.collectQ.push(cb);
+  if(S.collectBusy){var tip=$('refreshHint');if(tip)tip.textContent='采集中…';return;}
+  S.collectBusy=true;
+  var tip0=$('refreshHint');if(tip0)tip0.textContent='采集中…';
+  var finishAll=function(items){
+    S.collectBusy=false;S.collectCount=(S.collectCount||0)+1;
+    var q=S.collectQ||[];S.collectQ=[];
+    pushSnapshot();
+    var tip=$('refreshHint');if(tip)tip.textContent='刷新 ›';
+    for(var z=0;z<q.length;z++){try{q[z](items);}catch(e){}}
+  };
   var n=COLLECT.length,done=0,finished=false,items=new Array(n);
   var t0=Date.now();
   var timer=setTimeout(function(){
@@ -839,7 +872,7 @@ function collectAll(cb,opts){
       timeout:true,mode:'—',code:-1,ms:Date.now()-t0,len:0,err:'未在时限内返回',head:'',out:''};
     S.probeItems=items;S.lastCollect=Date.now();S.collectMs=Date.now()-t0;
     saveProbeRaw(items);
-    if(cb)cb(items);
+    finishAll(items);
   },opts.timeout||7000);
   for(var i=0;i<n;i++)(function(c,idx){
     var st=Date.now();
@@ -854,10 +887,20 @@ function collectAll(cb,opts){
         finished=true;clearTimeout(timer);
         S.probeItems=items;S.lastCollect=Date.now();S.collectMs=Date.now()-t0;
         saveProbeRaw(items);
-        if(cb)cb(items);
+        finishAll(items);
       }
     },'auto');
   })(COLLECT[i],i);
+}
+function pushSnapshot(){
+  S.snapshots=S.snapshots||[];
+  S.snapshots.push({t:Date.now(),cpu:toMhz(S.cpu.avgFreq),gpu:S.gpu.curMhz||0,
+    temp:S.cpu.maxTemp||0,bat:S.bat.level||0,mem:S.mem.total?S.mem.used/1048576:0,
+    soc:S.soc,engine:(S.probeItems&&S.probeItems[0]&&S.probeItems[0].mode)||'—'});
+  if(S.snapshots.length>24)S.snapshots.shift();
+  if(!S.diffManual&&S.snapshots.length>1){
+    S.diffA=S.snapshots.length-2;S.diffB=S.snapshots.length-1;
+  }
 }
 function saveProbeRaw(items){
   var a=['星野调度 · 分段采集原始输出',nowStr(),''];
@@ -929,7 +972,7 @@ function parseFps(txt){
 
 /* ================= 采集 ================= */
 function refreshAll(cb){
-  collectAll(function(){renderCurrent();if(cb)cb();});
+  collectAll(function(){softRefresh();if(cb)cb();});
 }
 function sampleFps(cb){
   sh(CMD.fps,function(r){
@@ -943,15 +986,15 @@ function sampleFps(cb){
 function startMonitor(){
   if(S.monitor)return;
   S.monitor=true;toast('监控已启动，每 2.5 秒采样');
-  sampleFps(function(){renderCurrent();});
+  sampleFps(function(){softRefresh();});
   S.monitorTimer=setInterval(function(){
-    sampleFps(function(){refreshMetrics();if(path()==='monitor')renderMonitor();});
-  },2500);
+    sampleFps(function(){refreshMetrics();});
+  },S.lowPower?5000:2500);
   renderCurrent();
 }
 function stopMonitor(){S.monitor=false;clearInterval(S.monitorTimer);S.monitorTimer=null;toast('监控已停止');renderCurrent();}
 function refreshMetrics(){
-  collectAll(function(){renderCurrent();});
+  collectAll(function(){softRefresh();});
 }
 
 /* ================= 写操作 ================= */
@@ -1018,7 +1061,7 @@ function applyScene(sc){
 
 /* ================= 报告 / 导出 ================= */
 function reportText(){
-  var a=['星野调度 Scene Lite · 设备与调度报告','导出时间：'+nowStr(),'版本：1.5.0','',
+  var a=['星野调度 Scene Lite · 设备与调度报告','导出时间：'+nowStr(),'版本：1.6.0','',
     '【设备】','型号：'+(S.dev['ro.product.model']||'—')+' / '+(S.dev['ro.product.manufacturer']||'—'),
     'Android：'+(S.dev['ro.build.version.release']||'—')+' (SDK '+(S.dev['ro.build.version.sdk']||'—')+')',
     '平台：'+S.vendor+' · '+S.soc,'架构：'+S.arch,
@@ -1107,10 +1150,33 @@ function renderDock(){
     var t=TABS[i],on=(root===t.k)||(['nodes','term','env','platform','cmdbook','logs','report','about','downloads',
       'shizuku','bind','battery','load','thermalpolicy','display','patrol','theme',
       'perm','props','network','tools','shortcuts','appinfo','files','freqs','probe',
-      'diag','node','history','tweaks','ecosystem','upstream'].indexOf(root)>=0&&t.k==='me');
+      'diag','node','history','tweaks','ecosystem','upstream','perf','diff'].indexOf(root)>=0&&t.k==='me');
     h+='<div class="tb '+(on?'on':'')+'" onclick="go(\'#/'+t.k+'\')">'+ic(t.i)+t.n+'</div>';
   }
   $('dock').innerHTML=h;
+}
+/* v1.6：高频刷新走局部更新，避免整页重建导致滚动跳动与输入失焦 */
+function softRefresh(){
+  renderChips();
+  var k=path().split('/')[0];
+  if(k==='home'||k==='monitor'){
+    if(patchMetrics()){
+      var miss=[];
+      if(!S.gpu.cur)miss.push('GPU');if(!S.cpu.maxTemp)miss.push('温度');
+      if(!S.mem.total)miss.push('内存');if(!S.bat.level)miss.push('电池');
+      var key=miss.join('/');
+      if(S._missKey!==key){S._missKey=key;renderCurrent();return;}
+      var tip=$('refreshHint');if(tip)tip.textContent='刷新 ›';
+      var chips=document.querySelector('.hero .chips');
+      if(chips){
+        var want=['CPU 策略 '+S.cpu.policies.length,'最高温 '+tempStr(),(S.fpsNow?S.fpsNow+' FPS':'帧率待采样'),'命令手册 '+CMDBOOK.length+' 条'];
+        var cs=chips.querySelectorAll('span');
+        for(var i=0;i<cs.length&&i<want.length;i++)if(cs[i].textContent!==want[i])cs[i].textContent=want[i];
+      }
+      return;
+    }
+  }
+  renderCurrent();
 }
 function renderCurrent(){renderDock();var p=path(),k=p.split('/')[0];
   if(k==='home')renderHome();
@@ -1150,6 +1216,8 @@ function renderCurrent(){renderDock();var p=path(),k=p.split('/')[0];
   else if(k==='tweaks')renderTweaks();
   else if(k==='ecosystem')renderEcosystem();
   else if(k==='upstream')renderUpstream();
+  else if(k==='perf')renderPerf();
+  else if(k==='diff')renderDiff();
   else renderHome();
 }
 window.addEventListener('hashchange',function(){$('view').scrollTop=0;renderCurrent();});
@@ -1160,7 +1228,7 @@ function subHead(title,back,right){
 /* ================= 页面：概览 ================= */
 function renderHome(){
   var r=rootOK(),dev=S.dev||{};
-  var h='<div class="hero"><span class="tag">SCENE LITE · v1.5.0</span><h1>性能，尽在掌控</h1>'
+  var h='<div class="hero"><span class="tag">SCENE LITE · v1.6.0</span><h1>性能，尽在掌控</h1>'
    +'<div class="sub">高通骁龙 / 联发科天玑 专项适配<br>CPU · GPU · 温控 · 帧率 一站式调度</div>'
    +'<div class="hz"><div class="ring" style="--p:'+modePercent()+'%"><div class="in"><b>'+modeLabel()+'</b><span>当前模式</span></div></div>'
    +'<div class="meta"><div>'+ic('chip','s')+' '+esc(S.vendor)+' · '+esc(S.soc)+'</div>'
@@ -1179,13 +1247,13 @@ function renderHome(){
   for(var i=0;i<MODES.length;i++){var m=MODES[i];
     h+='<div class="mode '+(S.mode===m.k?'on':'')+'" onclick="applyMode(\''+m.k+'\')">'+ic(m.i)+'<b>'+m.n+'</b><span>'+m.d+'</span></div>';}
   h+='</div>';
-  h+='<div class="sec">实时指标<i></i><em><span onclick="refreshAll()" style="color:var(--cy)">刷新 ›</span></em></div><div class="grid">'
+  h+='<div class="sec">实时指标<i></i><em><span id="refreshHint" onclick="refreshAll()" style="color:var(--cy)">刷新 ›</span></em></div><div class="grid" id="metricGrid">'
    +metric('cpu','CPU 平均频率',mhz(S.cpu.avgFreq),'MHz',S.cpu.avgFreq?Math.min(100,S.cpu.avgFreq/3200000*100):8,'策略 '+S.cpu.policies.length+' 组')
     +metric('gpu','GPU 当前频率',gpuVal(),'MHz',gpuPct(),gpuExtraNote())
    +metric('thermo','最高温度',tempVal(),'°C',tempPct(),tempNote())
    +metric('memory','内存已用',memUsedStr(),'',memPct(),memNote())
    +'</div>';
-  h+='<div class="sec">快捷入口<i></i><em>18 项</em></div><div class="grid g3">'
+  h+='<div class="sec">快捷入口<i></i><em>20 项</em></div><div class="grid g3">'
    +quick('cpu','CPU 调频','#/tune')
    +quick('gpu','GPU 调频','#/tune')
    +quick('thermo','温控管理','#/tune')
@@ -1204,6 +1272,8 @@ function renderHome(){
    +quick('bolt','性能配置','#/tweaks')
    +quick('info','开源生态','#/ecosystem')
    +quick('terminal','上游核心','#/upstream')
+   +quick('settings','体验设置','#/perf')
+   +quick('chart','采集对比','#/diff')
    +'</div>';
   var shTip=shizukuOK()?
     '<div class="note">'+ic('check')+'<div>Shizuku 已授权：可读取系统级节点与 dumpsys 数据。若 GPU / 温度仍显示「—」，点 <b style="color:var(--cy)" onclick="go(\'#/probe\')">节点探测</b> 看本机实际暴露哪些路径；写入调频 / 温控节点仍需 Root。</div></div>':
@@ -1239,8 +1309,55 @@ function gpuPct(){return (S.gpu&&S.gpu.curMhz>0&&S.gpu.maxMhz>0)?Math.min(100,S.
 function gpuNote(){return (S.gpu&&S.gpu.curMhz>0)?(S.gpu.path||S.gpu.kind||'本机节点'):'节点未暴露，点节点探测查看';}
 
 function metric(icon,label,val,unit,pct,ft){
-  return '<div class="metric"><div class="mh">'+ic(icon)+esc(label)+'</div><b>'+esc(val)+'<small>'+esc(unit)+'</small></b>'
+  return '<div class="metric" data-m="'+esc(icon)+'"><div class="mh">'+ic(icon)+esc(label)+'</div>'
+   +'<b><span class="mv">'+esc(val)+'</span><small>'+esc(unit)+'</small></b>'
    +'<div class="bar"><i style="width:'+Math.max(3,Math.min(100,pct||0))+'%"></i></div><div class="ft">'+esc(ft||'')+'</div></div>';
+}
+/* v1.6：只更新数值，不重建 DOM —— 高频刷新的关键流畅度修复 */
+var MF={
+  cpu:function(){return [mhz(S.cpu.avgFreq),S.cpu.avgFreq?Math.min(100,S.cpu.avgFreq/3200000*100):8,'策略 '+S.cpu.policies.length+' 组'];},
+  gpu:function(){return [gpuVal(),gpuPct(),gpuExtraNote()];},
+  thermo:function(){return [tempVal(),tempPct(),tempNote()];},
+  memory:function(){return [memUsedStr(),memPct(),memNote()];},
+  battery:function(){return [batVal(),batPct(),'温度 '+batTempStr()];},
+  clock:function(){return [(S.cpu.online||'—'),50,'CPU 目录 '+(S.cpu.coreCount||S.cores.length||'—')+' 个'];}
+};
+function patchMetrics(){
+  var box=document.getElementById('metricGrid');
+  if(!box)return false;
+  var nodes=box.querySelectorAll('.metric'),hit=0;
+  for(var i=0;i<nodes.length;i++){
+    var el=nodes[i],f=MF[el.getAttribute('data-m')];
+    if(!f)continue;
+    var v=f(),mv=el.querySelector('.mv'),bar=el.querySelector('.bar i'),ft=el.querySelector('.ft');
+    if(mv&&String(mv.textContent)!==String(v[0]))mv.textContent=v[0];
+    if(bar)bar.style.width=Math.max(3,Math.min(100,v[1]||0))+'%';
+    if(ft&&ft.textContent!==String(v[2]||''))ft.textContent=v[2]||'';
+    hit++;
+  }
+  return hit>0;
+}
+function focusKeep(id,val){
+  try{
+    var e=document.getElementById(id);
+    if(e&&document.activeElement!==e&&S._focusId===id){
+      e.focus();var n=String(val==null?e.value:val).length;
+      if(e.setSelectionRange)e.setSelectionRange(n,n);
+    }
+  }catch(err){}
+}
+var DEBOUNCE={};
+function debounce(key,fn,ms){
+  S._focusId=document.activeElement?document.activeElement.id:'';
+  clearTimeout(DEBOUNCE[key]);
+  DEBOUNCE[key]=setTimeout(function(){try{fn();}catch(e){toast('渲染异常：'+e);}},ms||180);
+}
+function toast(t){
+  var e=$('toast');t=String(t==null?'':t);
+  if(t===S._lastToast&&Date.now()-(S._toastAt||0)<700)return;
+  S._lastToast=t;S._toastAt=Date.now();
+  e.textContent=t;e.className='toast on';clearTimeout(TOAST_T);
+  TOAST_T=setTimeout(function(){e.className='toast';},2200);
 }
 function quick(i,n,u){return '<div class="mode" onclick="go(\''+u+'\')">'+ic(i)+'<b>'+n+'</b></div>';}
 function kv(k,v){return '<div class="kv"><span>'+esc(k)+'</span><b>'+esc(v)+'</b></div>';}
@@ -1328,7 +1445,7 @@ function renderMonitor(){
    +(pts?'<polyline points="'+pts+'" fill="none" stroke="#35e0c0" stroke-width="2.2" stroke-linejoin="round"/>':'')
    +'<text x="4" y="14" fill="#5f7090" font-size="8">120</text><text x="4" y="70" fill="#5f7090" font-size="8">60</text><text x="4" y="106" fill="#5f7090" font-size="8">0</text></svg>'
    +'<div class="legend"><span><i style="background:#35e0c0"></i>实时帧率</span><span>采样 '+S.fps.length+' / 30</span><span>卡顿估计 '+(S.jank||0)+'%</span></div></div>';
-  h+='<div class="grid">'
+  h+='<div class="grid id="metricGrid"">'
    +metric('cpu','CPU 平均频率',mhz(S.cpu.avgFreq),'MHz',S.cpu.avgFreq?S.cpu.avgFreq/3200000*100:8,(S.cpu.policies.length||0)+' 组策略')
    +metric('gpu','GPU 频率',gpuVal(),'MHz',gpuPct(),gpuNote())
    +metric('thermo','最高温度',tempVal(),'°C',tempPct(),tempNote())
@@ -1460,11 +1577,13 @@ function renderMe(){
    +'<div class="rv">'+ic('settings','s')+'</div></div>';
   h+='<div class="sec">工具与检测<i></i><em>'+(PATROL_CMDS.length)+' 条巡检命令</em></div>';
   var items=[
+    ['settings','体验设置','简洁 / 低负载模式、采样间隔与数据管理','#/perf'],
+    ['chart','采集对比','两次采集快照的指标变化与导出','#/diff'],
     ['bolt','性能配置','刷新率 / 动画 / 省电 / 性能模式 · Shizuku 可调','#/tweaks'],
     ['info','开源生态','GitHub 玩机工具调研与许可清单','#/ecosystem'],
     ['terminal','上游核心','星野Scene 开源工程核心源码清单','#/upstream'],
     ['cpu','全核频率实时','所有 CPU / GPU 频率 · 实时刷新','#/freqs'],
-    ['check','采集诊断','6 段命令状态 / 引擎 / 耗时 / 原始输出','#/diag'],
+    ['check','采集诊断','7 段命令状态 / 引擎 / 耗时 / 原始输出','#/diag'],
     ['terminal','节点读取','输入任意 sysfs 路径直接读值','#/node'],
     ['chart','历史曲线','CPU / GPU / 温度 / 电量趋势','#/history'],
     ['info','节点探测','GPU / 电池 / 温度实际路径诊断','#/probe'],
@@ -1699,19 +1818,20 @@ function renderReport(){
 function renderAbout(){
   var h=subHead('关于与开源','#/me');
   h+='<div class="wrap"><div class="hero" style="margin:6px 0 14px"><span class="tag">OPEN SOURCE</span><h1>星野调度 · Scene Lite</h1>'
-   +'<div class="sub">v1.5.0 · 独立实现的性能调度工具<br>参考 星野Scene (HoshinoScene-oss) 的功能设计</div></div>';
+   +'<div class="sub">v1.6.0 · 独立实现的性能调度工具<br>参考 星野Scene (HoshinoScene-oss) 的功能设计</div></div>';
   h+='<div class="card"><h4>来源与授权</h4><p>功能设计参考 GitHub 仓库 <b>xingyeovo/HoshinoScene-oss</b>（星野Scene），该项目以 MIT License 开源分发。本应用按 MIT 许可保留原项目版权声明，完整许可文本随包附于 assets/LICENSE.txt。</p>'
    +'<div class="tags"><span class="tag cy">MIT</span><span class="tag pu">独立实现</span><span class="tag or">非官方版本</span></div>'
    +'<div class="btnRow"><button class="btn" onclick="copyStr(\'https://github.com/xingyeovo/HoshinoScene-oss\')">复制仓库地址</button>'
    +'<button class="btn" onclick="openLicense()">查看 MIT 全文</button></div></div>';
   h+='<div class="card"><h4>实现说明</h4><p>原仓库是包含 300+ Java 源文件、native 层、kr-script 平台脚本与反编译归档的完整 Gradle 工程，需要 JDK 17 + Android SDK 36 + Gradle 8.13 + AGP 8.13 才能从源码构建。本环境不具备上述工具链，因此本应用是<b>按功能设计独立实现</b>的新应用：不复用其反编译产物、不沿用其签名密钥、不使用原包名 com.omarea.vtools，也不冒充官方新版本。</p></div>';
-  h+='<div class="card"><h4>v1.5.0 更新</h4><p>· 整合 GitHub 上游星野Scene 开源工程的核心源码与文档到本仓库 references/，App 内新增「上游核心」页可浏览 585 个核心文件清单<br>· 调研并整合 Shizuku / KernelSU / Magisk / APatch / Kernel Adiutor / SmartPack / LibChecker 等开源玩机工具的常见能力，新增「性能配置」与「开源生态」页<br>· GPU 采集扩展 KGSL 内核侧字段：型号、负载百分比、clock_mhz、freq_table_mhz、devfreq 调速器、GPU 温度、min/max_clock_mhz，以及 Mali 利用率<br>· 采集段由 6 段增加到 7 段，新增系统级状态（刷新率、动画缩放、省电、固定性能、冻结器、温控状态）<br>· 性能配置页的写入操作均需二次确认，重启后可能失效；本应用不提供 Root 方案</p></div>';
-  h+='<div class="card"><h4>v1.5.0 之前的更新</h4><p>· 修复真机回归：v1.3 把 6 段采集拼成一条长命令，嵌套引号经 su -c 二次解析后让 shell 提前退出，导致只有 CPU 有值、GPU/电池/温度/内存全丢。现在拆成 6 条独立短命令并发执行，单段失败不影响其它<br>· 全部消除嵌套双引号，复杂判断移到前端；GPU 候选路径由前端择取<br>· 新增「采集诊断」页：逐段显示引擎 / 退出码 / 耗时 / 输出长度 / 原始输出，单段可重跑<br>· 新增「节点读取」页：输入任意 sysfs 路径直接读值，内置常用节点<br>· 新增「历史曲线」页：CPU / GPU 频率、温度、电量多线趋势<br>· 修复大字号下顶部标题被挤成竖排；内存读不到显示「—」而非 0 B；空值卡片可点进诊断</p></div>';
+  h+='<div class="card"><h4>v1.6.0 更新</h4><p>· 流畅度重做：高频刷新不再整页重建，改为就地更新指标卡数值/进度/脚注，滚动位置与输入焦点不再丢失；搜索输入防抖并自动恢复光标<br>· 采集加并发锁与回调队列，杜绝定时器叠加导致重复 shell；命令执行改固定线程池、缩短卡住命令的等待<br>· 新增「体验设置」：简洁模式（关闭动效与阴影）、低负载模式（自动采样降频）、采样间隔、数据清理与采集状态统计<br>· 新增「采集对比」：自动记录最多 24 次采集快照，任选两次对比 CPU / GPU / 温度 / 电量 / 内存变化，可导出<br>· 节点读取支持常用路径收藏（本地持久化）；顶栏采集中提示、toast 去重、数字等宽、长列表按需渲染<br>· 细节：监控页每 2.5 秒不再整页重绘、状态条与引导文案随数据局部更新、7 段采集文案修正</p></div>';
+  h+='<div class="card"><h4>v1.6.0 之前的更新</h4><p>· 整合 GitHub 上游星野Scene 开源工程的核心源码与文档到本仓库 references/，App 内新增「上游核心」页可浏览 585 个核心文件清单<br>· 调研并整合 Shizuku / KernelSU / Magisk / APatch / Kernel Adiutor / SmartPack / LibChecker 等开源玩机工具的常见能力，新增「性能配置」与「开源生态」页<br>· GPU 采集扩展 KGSL 内核侧字段：型号、负载百分比、clock_mhz、freq_table_mhz、devfreq 调速器、GPU 温度、min/max_clock_mhz，以及 Mali 利用率<br>· 采集段由 6 段增加到 7 段，新增系统级状态（刷新率、动画缩放、省电、固定性能、冻结器、温控状态）<br>· 性能配置页的写入操作均需二次确认，重启后可能失效；本应用不提供 Root 方案</p></div>';
+  h+='<div class="card"><h4>v1.5.0 及更早</h4><p>· 修复真机回归：v1.3 把 6 段采集拼成一条长命令，嵌套引号经 su -c 二次解析后让 shell 提前退出，导致只有 CPU 有值、GPU/电池/温度/内存全丢。现在拆成 6 条独立短命令并发执行，单段失败不影响其它<br>· 全部消除嵌套双引号，复杂判断移到前端；GPU 候选路径由前端择取<br>· 新增「采集诊断」页：逐段显示引擎 / 退出码 / 耗时 / 输出长度 / 原始输出，单段可重跑<br>· 新增「节点读取」页：输入任意 sysfs 路径直接读值，内置常用节点<br>· 新增「历史曲线」页：CPU / GPU 频率、温度、电量多线趋势<br>· 修复大字号下顶部标题被挤成竖排；内存读不到显示「—」而非 0 B；空值卡片可点进诊断</p></div>';
   h+='<div class="card"><h4>v1.4.0 及更早</h4><p>· 重写 GPU / 电池 / 温度采集：覆盖联发科天玑（mt6989）的 devfreq(gpu/ged/mali)、power_supply 与 thermal_zone，单位自适应 Hz / kHz / 1/1000°C<br>· 修复 GPU 平台误判（旧版把命令里的 ===QCOM=== 标签当成高通）<br>· 新增「全核频率实时」页：每个 policy、cpu0~cpu7、GPU 频率与档位，1.5/2.5/5 秒实时刷新<br>· 新增「节点探测」页：列出本机实际暴露的路径与原始值，一键复制诊断<br>· 读不到的数值改为显示「—」而不是 0，提供重新检测入口；报告 / CSV 同步修正</p></div>';
   h+='<div class="card"><h4>v1.3.0 及更早</h4><p>· 修复 Shizuku 申请顺序：现在优先弹出 Shizuku 原生「始终允许 / 拒绝」授权框，不再被系统权限框抢先拦截<br>· 新增权限模式中心（零权限 / Shizuku / Root）与首次启动授权向导<br>· 新增 系统属性浏览器、网络与连接、传感器与小工具、桌面快捷方式、应用速查、存储与文件 6 个功能页<br>· 状态栏随主题变色；修复按钮文字折行；授权拒绝 / 系统权限缺失都有明确引导</p></div>';
   h+='<div class="card"><h4>v1.2.0 及更早</h4><p>· 新增 Shizuku 授权中心：一键申请、状态检测、授权测试、停用特权与撤销<br>· UI 提亮并支持 深空 / 浅色 / 极夜 三套主题与大字号<br>· 新增 应用-场景绑定、电池详情、CPU 负载曲线、温控策略、屏幕信息、一键巡检<br>· 报告支持 CSV 导出；Root 授权失败时给出管理器直达引导</p></div>';
   h+='<div class="card"><h4>能力与边界</h4>'
-   +kv('包名','com.yuanbao.scenelite')+kv('版本','1.5.0 (6)')
+   +kv('包名','com.yuanbao.scenelite')+kv('版本','1.6.0 (7)')
    +kv('最低 Android','6.0 (API 23)')+kv('targetSdk','27')
    +kv('权限','Root / Shizuku 可选')+kv('联网','仅打开官方页 / 你填的地址')
    +kv('数据','全部本机，不上传')+'</div>';
@@ -2238,7 +2358,11 @@ function patrolText(){
 
 /* ================= v1.1：外观与字号 ================= */
 function applyTheme(){
-  try{document.body.setAttribute('data-theme',S.theme||'dark');document.body.setAttribute('data-font',S.font||'normal');}catch(e){}
+  try{
+    document.body.setAttribute('data-theme',S.theme||'dark');
+    document.body.setAttribute('data-font',S.font||'normal');
+    document.body.setAttribute('data-perf',S.lite?'lite':'full');
+  }catch(e){}
 }
 function themeSet(k){
   S.theme=k;try{localStorage.setItem('scenelite_theme',k);}catch(e){}
@@ -2832,7 +2956,7 @@ function freqSetInterval(ms){
 function freqSample(){
   collectAll(function(){
     if(path()==='freqs')renderFreqs();
-    else renderCurrent();
+    else softRefresh();
   });
 }
 function freqDual(key,maxv){
@@ -3236,7 +3360,16 @@ function renderNode(){
   for(var i=0;i<NODE_PRESETS.length;i++){
     h+='<span onclick="nodeReadPreset('+jsq(NODE_PRESETS[i][1])+')">'+esc(NODE_PRESETS[i][0])+'</span>';
   }
+  h+='</div>';
+  var favs=S.nodeFavs||[];
+  h+='<div class="sec" style="margin:10px 0 2px">我的收藏<i></i><em>'+favs.length+' 条</em></div><div class="nodeChips">';
+  if(!favs.length)h+='<span style="background:rgba(255,255,255,.05);color:var(--mut);cursor:default">暂无收藏，点「收藏当前路径」添加</span>';
+  for(var fi=0;fi<favs.length;fi++){
+    h+='<span onclick="nodeReadPreset('+jsq(favs[fi])+')" title="'+esc(favs[fi])+'">★ '+esc(favs[fi].split('/').slice(-2).join('/'))+'</span>';
+  }
   h+='</div><div class="btnRow"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'
+   +'<button class="btn" onclick="nodeFavAdd()">收藏当前路径</button>'
+   +'<button class="btn" onclick="nodeFavClear()">清空收藏</button>'
    +'<button class="btn" onclick="try{var e=$(\'nodePath\');if(e)e.value=\'\';}catch(e){}">清空</button>'
    +'<button class="btn" onclick="go(\'#/diag\')">采集诊断</button></div></div>';
   h+='<div class="sec">读取结果<i></i><em>'+((S.readResult||'').length)+' 字符</em></div>'
@@ -3282,7 +3415,7 @@ function histSample(){
 }
 function histToggle(){
   if(S.histLive){S.histLive=false;if(S.histTimer){clearInterval(S.histTimer);S.histTimer=null;}toast('自动采样已停止');}
-  else{S.histLive=true;histSample();S.histTimer=setInterval(histSample,5000);toast('自动采样已启动 · 每 5s');}
+  else{S.histLive=true;histSample();var hi=S.lowPower?10000:5000;S.histTimer=setInterval(histSample,hi);toast('自动采样已启动 · 每 '+(hi/1000)+'s');}
   renderHistory();
 }
 function histClear(){S.freqHist=[];renderHistory();toast('历史已清空');}
@@ -3402,7 +3535,7 @@ function renderEcosystem(){
   var q=String(S.ecoQuery||'').toLowerCase();
   var h=subHead('开源生态','#/me','<button class="btn sm" onclick="dlSave(\'开源生态清单\',ecoText(),\'txt\')">导出</button>');
   h+='<div class="wrap"><div class="note">'+ic('info')+'<div>从 GitHub 核对并整理的开源玩机工具与资料：Shizuku / KernelSU / Magisk / APatch 权限框架，Kernel Adiutor、SmartPack 等内核管理，以及 Shizuku 生态清单。功能思路已结合进本应用，许可与来源一并保留。</div></div>';
-  h+='<div class="card"><h4>筛选</h4><input class="in" id="ecoQ" placeholder="搜项目名 / 描述 / 分组" value="'+esc(S.ecoQuery||'')+'" oninput="S.ecoQuery=this.value;renderEcosystem()" style="width:100%">'
+  h+='<div class="card"><h4>筛选</h4><input class="in" id="ecoQ" placeholder="搜项目名 / 描述 / 分组" value="'+esc(S.ecoQuery||'')+'" oninput="S.ecoQuery=this.value;debounce(\'eco\',renderEcosystem)" style="width:100%">'
    +'<div class="hint" style="margin-top:6px">共 '+ECO.length+' 个项目 · '+ECO.filter(function(e){return !q||(e.n+e.d+e.g).toLowerCase().indexOf(q)>=0;}).length+' 条匹配</div></div>';
   var n=0;
   for(var i=0;i<ECO.length;i++){
@@ -3421,7 +3554,7 @@ function renderEcosystem(){
   h+='<div class="btnRow"><button class="btn pri" onclick="copyStr(ecoText())">复制清单</button>'
    +'<button class="btn" onclick="dlSave(\'开源生态清单\',ecoText(),\'txt\')">导出清单</button>'
    +'<button class="btn" onclick="go(\'#/upstream\')">上游核心</button></div></div>';
-  $('view').innerHTML=h;
+  $('view').innerHTML=h;focusKeep('ecoQ',S.ecoQuery);
 }
 
 /* ================= v1.5：上游核心源码 ================= */
@@ -3429,7 +3562,7 @@ function coreCount(){var n=0;for(var g in CORE_GROUPS)if(CORE_GROUPS.hasOwnPrope
 function coreText(){
   var a=['星野调度 · 上游核心源码清单',nowStr(),'',
     '来源：https://github.com/xingyeovo/HoshinoScene-oss （MIT License）',
-    '本仓库 references/upstream-core/ 收录 '+CORE_TOTAL+' 个核心文件；完整归档见 references/upstream-full.tar.gz。',
+    '本仓库 references/upstream-core.tar.gz（解压为 upstream-core/）收录 '+CORE_TOTAL+' 个核心文件；完整归档见 references/upstream-full.tar.gz。',
     'App 内展示其中 '+CORE_SELECTED+' 条高价值清单（混淆 Java 类与自动生成资源仅留代表）。',
     '说明：仅作公开源码参考与适配研究；未使用其签名密钥、原包名或反编译产物作为本应用代码。',''];
   for(var g in CORE_GROUPS){
@@ -3451,8 +3584,8 @@ function renderUpstream(){
    +kv('App 内清单',CORE_SELECTED+' 条')
    +kv('分组数',Object.keys(CORE_GROUPS).length+' 组')
    +kv('完整归档','references/upstream-full.tar.gz')
-   +kv('核心目录','references/upstream-core/')+'</div>';
-  h+='<div class="card"><input class="in" id="coreQ" placeholder="搜文件名 / 路径" value="'+esc(S.coreQuery||'')+'" oninput="S.coreQuery=this.value;renderUpstream()" style="width:100%"></div>';
+   +kv('核心归档','references/upstream-core.tar.gz')+'</div>';
+  h+='<div class="card"><input class="in" id="coreQ" placeholder="搜文件名 / 路径" value="'+esc(S.coreQuery||'')+'" oninput="S.coreQuery=this.value;debounce(\'core\',renderUpstream)" style="width:100%"></div>';
   var shown=0;
   var gs=Object.keys(CORE_GROUPS);gs.sort();
   for(var gi=0;gi<gs.length;gi++){
@@ -3471,6 +3604,178 @@ function renderUpstream(){
   h+='<div class="btnRow"><button class="btn pri" onclick="copyStr(coreText())">复制清单</button>'
    +'<button class="btn" onclick="dlSave(\'上游核心清单\',coreText(),\'txt\')">导出清单</button>'
    +'<button class="btn" onclick="go(\'#/ecosystem\')">开源生态</button></div></div>';
+  $('view').innerHTML=h;focusKeep('coreQ',S.coreQuery);
+}
+
+
+
+function nodeFavAdd(){
+  var raw=$('nodePath')?$('nodePath').value.trim():'';
+  if(!raw){toast('请先填入路径');return;}
+  var ps=raw.split(/[\s,]+/).filter(function(x){return nodeSafe(x);});
+  if(!ps.length){toast('路径不合法，未收藏');return;}
+  S.nodeFavs=S.nodeFavs||[];
+  var add=0;
+  for(var i=0;i<ps.length;i++){
+    if(S.nodeFavs.indexOf(ps[i])<0){S.nodeFavs.push(ps[i]);add++;}
+  }
+  if(S.nodeFavs.length>24)S.nodeFavs=S.nodeFavs.slice(-24);
+  try{localStorage.setItem('scenelite_nodefavs',JSON.stringify(S.nodeFavs));}catch(e){}
+  renderNode();toast(add?('已收藏 '+add+' 个路径'):'这些路径已在收藏里');
+}
+function nodeFavClear(){
+  S.nodeFavs=[];
+  try{localStorage.setItem('scenelite_nodefavs','[]');}catch(e){}
+  renderNode();toast('收藏已清空');
+}
+
+/* ================= v1.6：体验设置 ================= */
+function perfSave(){
+  try{
+    localStorage.setItem('scenelite_lite',S.lite?'1':'0');
+    localStorage.setItem('scenelite_lowpower',S.lowPower?'1':'0');
+  }catch(e){}
+  applyTheme();
+}
+function perfLite(){
+  S.lite=!S.lite;perfSave();renderPerf();
+  toast(S.lite?'简洁模式已开启 · 动效与阴影已关闭':'已恢复完整动效');
+}
+function perfLow(){
+  S.lowPower=!S.lowPower;perfSave();
+  if(S.histLive){clearInterval(S.histTimer);S.histTimer=setInterval(histSample,S.lowPower?10000:5000);}
+  if(S.monitor){clearInterval(S.monitorTimer);
+    S.monitorTimer=setInterval(function(){sampleFps(function(){refreshMetrics();});},S.lowPower?5000:2500);}
+  renderPerf();
+  toast(S.lowPower?'低负载模式已开启 · 自动采样降频':'已恢复正常采样频率');
+}
+function perfInterval(ms){freqSetInterval(ms);renderPerf();}
+function perfClear(kind){
+  if(kind==='hist'){S.freqHist=[];toast('历史曲线已清空');}
+  else if(kind==='snap'){S.snapshots=[];S.diffA=-1;S.diffB=-1;toast('采集快照已清空');}
+  else if(kind==='logs'){LOGS.length=0;toast('命令日志已清空');}
+  else if(kind==='fav'){nodeFavClear();return;}
+  renderPerf();
+}
+function renderPerf(){
+  var items=S.probeItems||[];
+  var h=subHead('体验设置','#/me','<button class="btn sm" onclick="refreshAll(function(){renderPerf()})">刷新</button>');
+  h+='<div class="wrap"><div class="note">'+ic('info')+'<div>为低端机或省电场景准备：关掉不必要的动效与自动采样，保留全部功能。设置只存在本机，重启 App 后仍生效。</div></div>';
+  h+='<div class="card"><h4>渲染与动效</h4>'
+   +'<div class="btnRow"><button class="btn '+(S.lite?'pri':'')+'" style="flex:1 0 100%" onclick="perfLite()">'+(S.lite?'● 简洁模式 · 已开启':'○ 简洁模式 · 关闭')+'</button></div>'
+   +'<div class="hint" style="margin:4px 0 10px">关闭过渡动画、阴影与背景渐变，减少 WebView 重绘；数字统一等宽，不再左右跳动。</div>'
+   +'<div class="btnRow"><button class="btn" onclick="fontSet(\'normal\')">标准字号</button>'
+   +'<button class="btn" onclick="fontSet(\'large\')">大字号</button>'
+   +'<button class="btn" onclick="themeSet(\'dark\')">深色</button>'
+   +'<button class="btn" onclick="themeSet(\'night\')">纯黑</button>'
+   +'<button class="btn" onclick="themeSet(\'light\')">浅色</button></div></div>';
+  h+='<div class="card"><h4>采集与刷新</h4>'
+   +'<div class="btnRow"><button class="btn '+(S.lowPower?'pri':'')+'" style="flex:1 0 100%" onclick="perfLow()">'+(S.lowPower?'● 低负载模式 · 已开启':'○ 低负载模式 · 关闭')+'</button></div>'
+   +'<div class="hint" style="margin:4px 0 10px">监控自动采样 2.5s→5s，历史曲线 5s→10s；不影响手动刷新与全部功能。</div>'
+   +'<div class="sec" style="margin:8px 0 4px">实时频率采样间隔<i></i></div><div class="btnRow">'
+   +[1500,2500,5000].map(function(ms){
+      return '<button class="btn '+(S.freqInterval===ms?'pri':'')+'" onclick="perfInterval('+ms+')">'+(ms/1000)+'s</button>';
+    }).join('')
+   +'</div></div>';
+  h+='<div class="card"><h4>运行状态</h4>'
+   +kv('累计采集轮次',(S.collectCount||0)+' 轮')
+   +kv('当前状态',S.collectBusy?'采集中…':'空闲')
+   +kv('最近一轮耗时',(S.collectMs||0)+' ms')
+   +kv('采集段数',COLLECT.length+' 段 · '+(items.length?items.filter(function(x){return x.ok;}).length+' 段成功':'尚未采集'))
+   +kv('快照 / 历史点',(S.snapshots||[]).length+' / '+(S.freqHist||[]).length)
+   +kv('命令日志 / 收藏',LOGS.length+' / '+(S.nodeFavs||[]).length)+'</div>';
+  h+='<div class="card"><h4>数据管理</h4><div class="perfGrid">'
+   +'<button class="btn" onclick="perfClear(\'hist\')">清空历史曲线</button>'
+   +'<button class="btn" onclick="perfClear(\'snap\')">清空采集快照</button>'
+   +'<button class="btn" onclick="perfClear(\'logs\')">清空命令日志</button>'
+   +'<button class="btn" onclick="perfClear(\'fav\')">清空节点收藏</button></div>'
+   +'<div class="hint" style="margin-top:8px">只清本机缓存与记录，不改系统设置，不卸载应用。</div></div>';
+  h+='<div class="note warn">'+ic('warn')+'<div>如果开启简洁模式后觉得界面太"硬"，随时回来关掉即可；主题与字号也可在「我的 → 外观」里单独调整。</div></div>';
+  h+='<div class="btnRow"><button class="btn" onclick="go(\'#/diff\')">采集对比</button>'
+   +'<button class="btn" onclick="go(\'#/diag\')">采集诊断</button>'
+   +'<button class="btn" onclick="go(\'#/home\')">返回概览</button></div></div>';
+  $('view').innerHTML=h;
+}
+
+/* ================= v1.6：采集对比 ================= */
+var DIFF_FIELDS=[
+  {k:'cpu',n:'CPU 平均频率',u:'MHz',d:0},
+  {k:'gpu',n:'GPU 频率',u:'MHz',d:0},
+  {k:'temp',n:'最高温度',u:'°C',d:1},
+  {k:'bat',n:'电池电量',u:'%',d:0},
+  {k:'mem',n:'内存已用',u:'MB',d:0}
+];
+function diffText(){
+  var s=S.snapshots||[],a=s[S.diffA],b=s[S.diffB];
+  var out=['星野调度 · 采集对比',nowStr(),''];
+  if(!a||!b){out.push('快照不足，请先采样两次。');return out.join('\n');}
+  out.push('基准：'+new Date(a.t).toLocaleString()+' · '+a.soc);
+  out.push('对比：'+new Date(b.t).toLocaleString()+' · '+b.soc);
+  out.push('间隔：'+((b.t-a.t)/1000).toFixed(1)+' s');out.push('');
+  for(var i=0;i<DIFF_FIELDS.length;i++){
+    var f=DIFF_FIELDS[i],d=(b[f.k]||0)-(a[f.k]||0);
+    out.push(f.n+'：'+fmtN(a[f.k],f.d)+' → '+fmtN(b[f.k],f.d)+' '+f.u+'  （'+(d>0?'+':'')+fmtN(d,f.d)+'）');
+  }
+  return out.join('\n');
+}
+function fmtN(v,d){v=Number(v||0);return d?v.toFixed(1):Math.round(v);}
+function diffPick(i){if(i<0)return;var s=S.snapshots||[];if(!s.length)return;
+  if(S.diffA<0||S.diffB<0){S.diffA=Math.max(0,s.length-2);S.diffB=s.length-1;}
+  renderDiff();}
+function diffSet(which,i){
+  S.diffManual=true;
+  if(which==='a')S.diffA=Number(i);else S.diffB=Number(i);
+  renderDiff();
+}
+function diffNow(){
+  S.diffManual=false;pushSnapshot();
+  S.diffA=(S.snapshots||[]).length-2;S.diffB=(S.snapshots||[]).length-1;
+  renderDiff();toast('已记录当前快照');
+}
+function renderDiff(){
+  var s=S.snapshots||[],n=s.length;
+  if(!S.diffManual||S.diffA<0||S.diffB<0||S.diffA>=n||S.diffB>=n){
+    S.diffA=n>1?n-2:-1;S.diffB=n>1?n-1:-1;
+  }
+  var a=s[S.diffA],b=s[S.diffB];
+  var h=subHead('采集对比','#/me','<button class="btn sm" onclick="diffNow()">记快照</button>');
+  h+='<div class="wrap"><div class="note">'+ic('info')+'<div>每次采集自动记录一份快照（最多 24 份），任选两次对比指标变化，适合验证「改了设置到底有没有效果」。数据只存本机内存。</div></div>';
+  h+='<div class="card"><h4>选择快照<i></i><em>'+n+' 份</em></h4>';
+  if(n<2){
+    h+='<div class="hint">至少需要 2 份快照。点右上角「记快照」，或点下方「采样一次」。</div>';
+  }else{
+    h+='<div class="hint" style="margin-bottom:6px">基准</div><select class="in" style="width:100%" onchange="diffSet(\'a\',this.value)">'
+     +s.map(function(x,i){return '<option value="'+i+'" '+(i===S.diffA?'selected':'')+'>#'+(i+1)+' · '+new Date(x.t).toLocaleTimeString()+'</option>';}).join('')+'</select>'
+     +'<div class="hint" style="margin:8px 0 6px">对比</div><select class="in" style="width:100%" onchange="diffSet(\'b\',this.value)">'
+     +s.map(function(x,i){return '<option value="'+i+'" '+(i===S.diffB?'selected':'')+'>#'+(i+1)+' · '+new Date(x.t).toLocaleTimeString()+'</option>';}).join('')+'</select>';
+  }
+  h+='<div class="btnRow"><button class="btn pri" onclick="refreshAll(function(){if(path()===\'diff\')renderDiff()})">采样一次</button>'
+   +'<button class="btn" onclick="diffNow()">记快照</button>'
+   +'<button class="btn" onclick="dlSave(\'采集对比\',diffText(),\'txt\')">导出</button></div></div>';
+  if(a&&b){
+    h+='<div class="card"><h4>指标变化</h4>'
+     +kv('时间间隔',((b.t-a.t)/1000).toFixed(1)+' s')
+     +kv('平台 / 引擎',a.soc+' · '+b.engine);
+    for(var i=0;i<DIFF_FIELDS.length;i++){
+      var f=DIFF_FIELDS[i],d=(b[f.k]||0)-(a[f.k]||0),cls=d>0?'diffUp':(d<0?'diffDown':'diffFlat'),arrow=d>0?'↑':(d<0?'↓':'—');
+      h+='<div class="diffRow"><b>'+esc(f.n)+'</b><span>'+fmtN(a[f.k],f.d)+' → '+fmtN(b[f.k],f.d)+' '+esc(f.u)+'</span>'
+       +'<em class="'+cls+'">'+arrow+' '+Math.abs(fmtN(d,f.d))+'</em></div>';
+    }
+    h+='</div>';
+    h+='<div class="card"><h4>快照清单<i></i><em>'+n+' 条</em></h4></div>';
+  }
+  h+='<div class="card" style="padding:6px 12px">';
+  for(var j=n-1;j>=Math.max(0,n-12);j--){
+    var x=s[j];
+    h+='<div class="propRow"><div class="pk">#'+(j+1)+' '+new Date(x.t).toLocaleTimeString()+'</div>'
+     +'<div class="pv">CPU '+fmtN(x.cpu)+' · GPU '+fmtN(x.gpu)+' · '+fmtN(x.temp,1)+'°C · '+fmtN(x.bat)+'%</div></div>';
+  }
+  if(!n)h+='<div class="hint" style="padding:8px">还没有快照，点「采样一次」或「记快照」。</div>';
+  h+='</div>';
+  h+='<div class="note warn">'+ic('warn')+'<div>快照存于内存，退出 App 会清空；需要长期留档请用「导出」或「性能报告」。读不到的指标记为 0，对比前请结合「采集诊断」确认。</div></div>';
+  h+='<div class="btnRow"><button class="btn" onclick="copyStr(diffText())">复制对比</button>'
+   +'<button class="btn" onclick="go(\'#/history\')">历史曲线</button>'
+   +'<button class="btn" onclick="go(\'#/home\')">返回概览</button></div></div>';
   $('view').innerHTML=h;
 }
 
@@ -3481,6 +3786,10 @@ function boot(){
   if(!Array.isArray(S.propFavs))S.propFavs=[];
   try{S.theme=localStorage.getItem('scenelite_theme')||'dark';}catch(e){S.theme='dark';}
   try{S.font=localStorage.getItem('scenelite_font')||'normal';}catch(e){S.font='normal';}
+  try{S.lite=localStorage.getItem('scenelite_lite')==='1';}catch(e){S.lite=false;}
+  try{S.lowPower=localStorage.getItem('scenelite_lowpower')==='1';}catch(e){S.lowPower=false;}
+  try{S.nodeFavs=JSON.parse(localStorage.getItem('scenelite_nodefavs')||'[]');}catch(e){S.nodeFavs=[];}
+  if(!Array.isArray(S.nodeFavs))S.nodeFavs=[];
   applyTheme();
   try{TB.setThemeColor(S.theme==='light'?'#E6EDFA':S.theme==='night'?'#000000':'#0D1526');}catch(e){}
   shizukuState();
@@ -3488,7 +3797,7 @@ function boot(){
   renderChips();renderDock();renderCurrent();
   try{TB.refresh();}catch(e){}
   refreshAll();
-  setTimeout(function(){try{sampleFps(function(){renderCurrent();});}catch(e){}},1500);
+  setTimeout(function(){try{sampleFps(function(){softRefresh();});}catch(e){}},1500);
   setTimeout(function(){try{TB.rootProbe('boot');}catch(e){}},900);
   setTimeout(function(){shizukuState();displayScan();renderChips();renderCurrent();},1400);
   setTimeout(function(){shizukuState();renderChips();},2600);

@@ -13,7 +13,7 @@ ROOT = "/data/workspace/scene_lite"
 BUILD = "/data/workspace/.build"
 BT = os.path.join(BUILD, "bt", "android-14")
 OUT = os.path.join(ROOT, "out")
-FINAL = "/data/workspace/星野调度_SceneLite_v1.5.apk"
+FINAL = "/data/workspace/星野调度_SceneLite_v1.6.apk"
 AAPT2 = os.path.join(BT, "aapt2")
 SHIZUKU_JARS = [
     os.path.join(BUILD, "shizuku", "api", "classes.jar"),

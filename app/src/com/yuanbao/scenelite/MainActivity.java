@@ -46,6 +46,8 @@ import java.net.URL;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.io.InputStreamReader;
 import java.io.FileOutputStream;
 import java.lang.reflect.Method;
@@ -236,6 +238,9 @@ public class MainActivity extends Activity {
 
     // ---------- Bridge ----------
 
+    /** v1.6：固定线程池执行 shell 命令，避免每轮采集反复创建线程。 */
+    private final ExecutorService shellPool = Executors.newFixedThreadPool(4);
+
     private class Bridge {
 
         /** 控制台 App 改端口后会广播过来，返回它当前使用的端口（0 表示未收到）。 */
@@ -282,17 +287,27 @@ public class MainActivity extends Activity {
         /** 以指定引擎执行命令，mode 为空表示跟随当前选择。 */
         @JavascriptInterface
         public void execAs(final String cmd, final String mode, final String id) {
-            new Thread(new Runnable() {
+            shellPool.execute(new Runnable() {
                 public void run() {
                     String fm = (mode == null || mode.length() == 0 || mode.equals("auto"))
                             ? null : mode;
-                    Result r = runShell(cmd, fm);
-                    String payload = "{\"ok\":" + r.ok + ",\"mode\":" + q(r.mode)
+                    Result r;
+                    try {
+                        r = runShell(cmd, fm);
+                    } catch (Throwable t2) {
+                        r = new Result();
+                        r.ok = false;
+                        r.err = "执行异常：" + t2;
+                        r.code = -1;
+                        r.mode = fm == null ? pickMode() : fm;
+                    }
+                    final String payload = "{\"ok\":" + r.ok + ",\"mode\":" + q(r.mode)
                             + ",\"cmd\":" + q(cmd) + ",\"out\":" + q(r.out)
                             + ",\"err\":" + q(r.err) + ",\"code\":" + r.code + "}";
-                    js("window.__onExec&&window.__onExec(" + q(id) + "," + payload + ")");
+                    final String fid = id;
+                    js("window.__onExec&&window.__onExec(" + q(fid) + "," + payload + ")");
                 }
-            }).start();
+            });
         }
 
         @JavascriptInterface
@@ -3202,7 +3217,7 @@ public class MainActivity extends Activity {
         re.start();
         waiter.start();
         try {
-            waiter.join(15000);
+            waiter.join(8000);
         } catch (InterruptedException ignored) {
         }
         if (waiter.isAlive()) {

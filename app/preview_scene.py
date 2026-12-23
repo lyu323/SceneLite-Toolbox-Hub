@@ -224,6 +224,10 @@ MOCK = r"""
       if(++__hn>=5)clearInterval(__hi);
     },320);
   }
+  if(location.hash==='#/diff'){
+    setTimeout(function(){try{diffNow();}catch(e){}},300);
+    setTimeout(function(){try{refreshAll(function(){try{renderDiff();}catch(e){}});}catch(e){}},700);
+  }
   var SOC=__SOC__, CPU=__CPU__, GPU=__GPU__, THERMAL=__THERMAL__, MEM=__MEM__, BAT=__BAT__,
       GPUINFO=__GPUINFO__, SYS=__SYS__,
       FPS=__FPS__, GFX=__GFX__, PROPS=__PROPS__, NODES=__NODES__, ENV_MAP=__ENVMAP__;
@@ -492,6 +496,8 @@ SHOTS = [
     ("#/tweaks", "/data/workspace/星野调度_性能配置.png"),
     ("#/ecosystem", "/data/workspace/星野调度_开源生态.png"),
     ("#/upstream", "/data/workspace/星野调度_上游核心.png"),
+    ("#/perf", "/data/workspace/星野调度_体验设置.png"),
+    ("#/diff", "/data/workspace/星野调度_采集对比.png"),
 ]
 print("=== screenshots ===")
 for h, p in SHOTS:
@@ -507,7 +513,8 @@ PAGES = ["#/home", "#/tune", "#/monitor", "#/scene", "#/me", "#/nodes", "#/term"
          "#/perm", "#/props", "#/network", "#/tools", "#/shortcuts",
          "#/appinfo", "#/files", "#/freqs", "#/probe",
          "#/diag", "#/node", "#/history",
-         "#/tweaks", "#/ecosystem", "#/upstream"]
+         "#/tweaks", "#/ecosystem", "#/upstream",
+         "#/perf", "#/diff"]
 CHECK = r"""
 <script>
 (function(){
@@ -670,6 +677,30 @@ CHECK = r"""
     S.coreQuery='mtk';renderUpstream();S.coreQuery='';
     dlSave('x',coreText(),'txt');
   });
+  safe('perf',function(){
+    go('#/perf');renderPerf();perfLite();perfLite();perfLow();perfLow();
+    perfInterval(2500);perfSave();perfClear('logs');perfClear('hist');
+    if(!S.snapshots)ERR.push('snapshots missing');
+    if(!S.collectQ)ERR.push('collect queue missing');
+  });
+  safe('diff',function(){
+    go('#/diff');renderDiff();diffNow();diffNow();diffText();diffPick(0);
+    diffSet('a',0);dlSave('x',diffText(),'txt');
+    if((S.snapshots||[]).length<2)ERR.push('snapshots too few');
+    if(diffText().indexOf('采集对比')<0)ERR.push('diff text bad');
+  });
+  safe('nodefav',function(){
+    go('#/node');renderNode();
+    var e=$('nodePath');if(e)e.value='/sys/class/devfreq/ged/cur_freq';
+    nodeFavAdd();if(!(S.nodeFavs||[]).length)ERR.push('node fav failed');
+    nodeFavClear();if((S.nodeFavs||[]).length)ERR.push('node fav clear failed');
+  });
+  safe('perf-mech',function(){
+    go('#/home');softRefresh();
+    if(!document.getElementById('metricGrid'))ERR.push('metricGrid missing');
+    if(!patchMetrics())ERR.push('patchMetrics failed');
+    debounce('unit',function(){},10);
+  });
   safe('csv',function(){if(reportCsv().indexOf('项目,数值')<0)ERR.push('csv bad');
     if(networkText().indexOf('网络与连接')<0)ERR.push('network text bad');});
   safe('rootmgr',function(){openRootManager();});
@@ -726,6 +757,16 @@ CHECK = r"""
       if(Math.abs(S.gpu.temp-38.5)>0.2)ERR.push('gpu temp wrong: '+S.gpu.temp);
       if(S.sys.refresh!=='120.0')ERR.push('sys refresh wrong: '+S.sys.refresh);
       if(CORE_TOTAL!==4380)ERR.push('core total wrong: '+CORE_TOTAL);
+      if((S.snapshots||[]).length<2)ERR.push('snapshots empty');
+      if(!(S.collectCount>0))ERR.push('collect count zero');
+      if(S.collectBusy)ERR.push('collect lock stuck');
+      if(diffText().indexOf('CPU 平均频率')<0)ERR.push('diff fields missing');
+      go('#/home');renderHome();
+      if(!document.querySelector('[data-m="cpu"] .mv'))ERR.push('metric value node missing');
+      var before=document.querySelector('[data-m="cpu"] .mv').textContent;
+      S.cpu.avgFreq=2500000;softRefresh();
+      var after=document.querySelector('[data-m="cpu"] .mv').textContent;
+      if(before===after&&String(mhz(2500000))!==after)ERR.push('soft refresh did not patch value');
       if(!CORE_GROUPS||Object.keys(CORE_GROUPS).length<6)ERR.push('core groups empty');
       if(!ECO.length||!TWEAKS.length)ERR.push('eco/tweaks empty');
       if(coreText().indexOf('上游核心源码清单')<0)ERR.push('core text bad');
