@@ -68,7 +68,7 @@ rep("""  collectAll(function(){
   });""")
 
 # ================= 节点收藏 =================
-rep("""  h+='</div><div class="btnRow"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'""",
+rep("""  h+='</div><div class="perfGrid"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'""",
 """  h+='</div>';
   var favs=S.nodeFavs||[];
   h+='<div class="sec" style="margin:10px 0 2px">我的收藏<i></i><em>'+favs.length+' 条</em></div><div class="nodeChips">';
@@ -76,7 +76,7 @@ rep("""  h+='</div><div class="btnRow"><button class="btn pri" onclick="nodeRead
   for(var fi=0;fi<favs.length;fi++){
     h+='<span onclick="nodeReadPreset('+jsq(favs[fi])+')" title="'+esc(favs[fi])+'">★ '+esc(favs[fi].split('/').slice(-2).join('/'))+'</span>';
   }
-  h+='</div><div class="btnRow"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'
+  h+='</div><div class="perfGrid"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'
    +'<button class="btn" onclick="nodeFavAdd()">收藏当前路径</button>'
    +'<button class="btn" onclick="nodeFavClear()">清空收藏</button>'""")
 

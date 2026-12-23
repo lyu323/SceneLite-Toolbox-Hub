@@ -3367,7 +3367,7 @@ function renderNode(){
   for(var fi=0;fi<favs.length;fi++){
     h+='<span onclick="nodeReadPreset('+jsq(favs[fi])+')" title="'+esc(favs[fi])+'">★ '+esc(favs[fi].split('/').slice(-2).join('/'))+'</span>';
   }
-  h+='</div><div class="btnRow"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'
+  h+='</div><div class="perfGrid"><button class="btn pri" onclick="nodeRead()">'+ic('terminal','s')+' 读取节点</button>'
    +'<button class="btn" onclick="nodeFavAdd()">收藏当前路径</button>'
    +'<button class="btn" onclick="nodeFavClear()">清空收藏</button>'
    +'<button class="btn" onclick="try{var e=$(\'nodePath\');if(e)e.value=\'\';}catch(e){}">清空</button>'
