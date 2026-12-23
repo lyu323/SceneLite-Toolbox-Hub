@@ -1,0 +1,7 @@
+.gh_token
+*.idsig
+__pycache__/
+*.pyc
+out/
+.idea/
+.DS_Store
