@@ -385,6 +385,31 @@ body[data-perf="lite"] body,#view{background-image:none}
 .perfGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin:2px 0 4px}
 .perfGrid .btn{white-space:nowrap}
 
+
+/* ===== v1.7：三档权限 ===== */
+.pill.cy{background:rgba(76,235,208,.14);color:var(--cy);border-color:rgba(76,235,208,.3)}
+.pill.or{background:rgba(255,178,107,.14);color:var(--or);border-color:rgba(255,178,107,.3)}
+.tierBar{display:flex;align-items:center;gap:9px;background:var(--card);border:1px solid var(--line);
+  border-radius:13px;padding:9px 11px;margin-bottom:9px}
+.tierBar>span:last-child{font-size:10.5px;color:var(--mut);line-height:1.5}
+.tierNow{display:flex;align-items:center;gap:8px;margin:8px 0 12px}
+.tierNow .ar{color:var(--mut);font-size:13px}
+.tierCard{border:1px solid var(--line);border-radius:16px;padding:13px;margin-bottom:9px;background:var(--card)}
+.tierCard.cur{border-color:rgba(76,235,208,.5);background:linear-gradient(135deg,rgba(76,235,208,.09),var(--card))}
+.tierCard.lock{opacity:.72}
+.tierH{display:flex;align-items:center;gap:9px}
+.tierH .ti{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+  background:rgba(111,168,255,.14);color:var(--bl)}
+.tierCard.cur .tierH .ti{background:rgba(76,235,208,.16);color:var(--cy)}
+.tierH b{font-size:13px;color:var(--txt);flex:1}
+.tierH .tag2{font-size:9.5px;letter-spacing:.5px;color:var(--mut)}
+.tierD{font-size:10.5px;color:var(--mut);margin:7px 0}
+.tierCard ul{margin:5px 0 8px;padding-left:17px}
+.tierCard li{font-size:10.5px;color:var(--txt);line-height:1.8}
+.tierCard li.no{color:var(--dim);text-decoration:line-through}
+.tierFoot{display:flex;align-items:center;gap:7px;margin-top:7px}
+.tierFoot .hint{flex:1}
+
 </style>
 </head>
 <body>
@@ -444,10 +469,10 @@ function jsq(s){return String(s==null?'':s).replace(/\\/g,'\\\\').replace(/'/g,"
 var TOAST_T=null;
 function openSheet(html){$('sheet').innerHTML=html;$('sheet').className='sheet on';$('mask').className='mask on';}
 function closeSheet(){$('sheet').className='sheet';$('mask').className='mask';}
-function openConfirm(title,msg,onOk,okText){
+function openConfirm(title,msg,onOk,okText,warn){
   window.__confirmCb=onOk;
   openSheet('<h3>'+esc(title)+'</h3><div class="sSub">'+esc(msg)+'</div>'
-   +'<div class="note warn">'+ic('warn')+'<div>写入系统节点需要 Root 权限，重启后可能失效。不当设置可能导致卡顿、发热或耗电异常，请确认后再继续。</div></div>'
+   +'<div class="note warn">'+ic('warn')+'<div>'+esc(warn||('写入操作需要对应权限，重启后可能失效。不当设置可能导致卡顿、发热或耗电异常，请确认后再继续。'))+'</div></div>'
    +'<div class="btnRow"><button class="btn pri" onclick="var f=window.__confirmCb;closeSheet();if(f)f()">' +esc(okText||'确认执行')+'</button><button class="btn" onclick="closeSheet()">取消</button></div>');
 }
 
@@ -478,6 +503,65 @@ function rootState(){
   try{return JSON.parse(TB.rootState());}catch(e){return {installed:false,manager:'未检测到',granted:false,uid:'',enabled:false,engine:0};}
 }
 function rootOK(){var r=rootState();return !!r.granted;}
+
+/* ================= v1.7：三档权限档位 ================= */
+var TIERS=[
+ {t:1,k:'basic',n:'基础模式',d:'零权限 · 只能看',c:'warn',i:'info',
+  li:['CPU / GPU / 温度 / 内存 / 电池 只读','节点探测、节点读取、采集诊断','历史曲线、性能报告与清单导出','全部写入与命令执行被锁定']},
+ {t:2,k:'shizuku',n:'Shizuku 模式',d:'ADB / Shell 级 · 更多权限',c:'cy',i:'shield',
+  li:['基础模式全部能力','完整读取 sysfs / proc / dumpsys','性能配置：刷新率 / 动画 / 省电 / 冻结器','命令终端（Shizuku 引擎执行）','应用权限、签名、网络与温控策略']},
+ {t:3,k:'root',n:'Root 模式',d:'超级用户 · 开放所有权限',c:'or',i:'bolt',
+  li:['前两档全部能力','CPU governor / 频率上限写入','GPU / 温控 sysfs 节点写入','场景与性能模式一键切换','以 Root 引擎执行任意命令']}
+];
+function tierReal(){return rootOK()?3:(shizukuOK()?2:1);}
+function tierCap(){var c=S.tierCap;return (c==='auto'||c==null)?3:(Number(c)||3);}
+function tier(){return Math.min(tierReal(),tierCap());}
+function tierName(n){for(var i=0;i<TIERS.length;i++)if(TIERS[i].t===n)return TIERS[i].n;return '基础模式';}
+function tierObj(n){for(var i=0;i<TIERS.length;i++)if(TIERS[i].t===n)return TIERS[i];return TIERS[0];}
+function tierShort(n){return n>=3?'ROOT':(n===2?'SHIZUKU':'BASIC');}
+function canTier(n){return tier()>=n;}
+function tierSet(c){
+  S.tierCap=c;
+  try{localStorage.setItem('scenelite_tiercap',String(c));}catch(e){}
+  renderChips();renderCurrent();
+  var msg=c==='auto'?'已恢复自动档位（跟随授权状态）':'已限制上限为 '+tierName(Number(c));
+  toast(msg+' · 当前 '+tierName(tier()));
+}
+function tierSetByNum(n){
+  var real=tierReal();
+  if(n>real){tierSet('auto');return;}
+  tierSet(n);
+}
+/* 档位门禁：不满足时弹出升级引导并返回 false */
+function guardTier(min,what,desc){
+  if(canTier(min))return true;
+  var cur=tier(),real=tierReal(),cap=tierCap(),o=tierObj(min);
+  var capped=cap<real;
+  var head=capped?('当前被手动限制在「'+tierName(cap)+'」'):('当前为「'+tierName(cur)+'」');
+  var body=capped?('该操作需要 '+tierName(min)+'，但你已在权限档位里主动限制了上限。解除限制即可使用，无需重新授权。'):
+    ('该操作需要 '+tierName(min)+'。'+(min===2?'授权 Shizuku 后可解锁系统设置类写入，无需 Root。':
+      '写入 sysfs 调频 / 温控节点需要真正的 Root（KernelSU / Magisk / APatch）。Shizuku 是 ADB / Shell 级权限，通常只能读取这些节点。'));
+  var btns='<div class="btnRow"><button class="btn pri" style="flex:1 0 100%" onclick="closeSheet();go(\'#/tier\')">查看三档权限与能力矩阵</button></div>';
+  if(capped){
+    btns+='<div class="btnRow"><button class="btn" onclick="closeSheet();tierSet(\'auto\')">解除上限限制</button>'
+      +'<button class="btn" onclick="closeSheet();tierSetByNum('+min+')">切到 '+esc(tierName(min))+'</button></div>';
+  }else if(min===2&&!shizukuOK()){
+    btns+='<div class="btnRow"><button class="btn pri" onclick="closeSheet();reqShizuku()">申请 Shizuku 授权</button>'
+      +'<button class="btn" onclick="closeSheet();go(\'#/shizuku\')">授权明细</button></div>';
+  }else if(min===3&&!rootOK()){
+    btns+='<div class="btnRow"><button class="btn pri" onclick="closeSheet();reqRoot()">申请 Root 授权</button>'
+      +'<button class="btn" onclick="closeSheet();go(\'#/perm\')">权限中心</button></div>';
+  }
+  btns+='<div class="btnRow"><button class="btn" onclick="closeSheet()">取消</button></div>';
+  openSheet('<h3>'+esc(head)+'</h3><div class="sSub">'+esc(what||'该功能暂不可用')+'</div>'
+   +'<div class="tierNow"><span class="pill '+esc(tierObj(cur).c)+'"><span class="dot"></span>'+esc(tierName(cur))+'</span>'
+   +'<span class="ar">→</span><span class="pill '+esc(o.c)+'"><span class="dot"></span>需要 '+esc(o.n)+'</span></div>'
+   +'<div class="note">'+ic('info')+'<div>'+esc(body)+'</div></div>'
+   +(desc?'<div class="note warn">'+ic('warn')+'<div>'+esc(desc)+'</div></div>':'')
+   +btns);
+  return false;
+}
+
 function execMode(){try{return TB.execMode();}catch(e){return 0;}}
 function fmt(n){if(n==null||isNaN(n))return '—';n=Number(n);return n>=1000?(n/1000).toFixed(1)+'k':String(n);}
 function mhz(khz){khz=Number(khz)||0;return khz?(khz/1000).toFixed(0):'0';}
@@ -516,7 +600,7 @@ var S={
   probeItems:[],lastCollect:0,collectMs:0,readPath:'',readResult:'',
   histLive:false,histTimer:null,sys:{},ecoQuery:'',coreQuery:'',
   collectBusy:false,collectQ:[],collectCount:0,snapshots:[],lite:false,lowPower:false,
-  nodeFavs:[],diffA:-1,diffB:-1,
+  nodeFavs:[],diffA:-1,diffB:-1,tierCap:'auto',diffManual:false,
   props:[],propQuery:'',propFavs:[],net:{},netItems:{},sensors:[],sensorSample:null,
   shortcutList:{},appInfoQ:'',appInfoSel:null,files:{},fileSize:null,
   bigList:[],typeList:[],level:{x:0,y:0,z:9.8},levelOn:false,
@@ -999,19 +1083,8 @@ function refreshMetrics(){
 
 /* ================= 写操作 ================= */
 function needRoot(){
-  if(rootOK())return true;
-  var mgr=(S.root.manager||'');
-  var hint=/KernelSU/i.test(mgr)?'检测到 KernelSU：请在 KernelSU 管理器 →「超级用户」里把「星野调度」设为允许，再回来点「重新检测」。':
-    /APatch/i.test(mgr)?'检测到 APatch：请在 APatch 的超级用户列表中允许本应用。':
-    /Magisk/i.test(mgr)?'检测到 Magisk：Root 请求弹窗可能被拒绝，请在 Magisk →「超级用户」里勾选本应用。':
-    '写入 /sys 下的调频与温控节点需要真正的 Root 权限。Shizuku 提供的是 ADB / Shell 级权限，通常只能读取这些节点。';
-  openSheet('<h3>写入需要 Root 权限</h3><div class="sSub">'+esc(hint)+'</div>'
-   +'<div class="note warn">'+ic('info')+'<div>Shizuku 已授权可以读取绝大多数节点、执行 dumpsys 与导出报告；但把值写进 sysfs 一般仍需 Root。切换执行引擎不会绕过这个限制。</div></div>'
-   +'<div class="btnRow"><button class="btn pri" style="flex:1 0 100%" onclick="closeSheet();reqRoot()">申请 Root 授权</button></div>'
-   +'<div class="btnRow"><button class="btn" onclick="closeSheet();openRootManager()">打开 Root 管理器</button>'
-   +'<button class="btn" onclick="closeSheet();go(\'#/perm\')">权限中心</button></div>'
-   +'<button class="btn" style="width:100%;margin-top:6px" onclick="closeSheet();go(\'#/me\')">权限与引擎设置</button>');
-  return false;
+  return guardTier(3,'写入 sysfs 调频 / 温控节点',
+    '不当设置可能导致卡顿、发热或耗电异常；写入重启后可能失效。');
 }
 function openRootManager(){
   var m=(S.root.manager||'').toLowerCase(),pkg='';
@@ -1023,7 +1096,7 @@ function openRootManager(){
 }
 function applyWrite(cmd,title,okText){
   if(!needRoot())return;
-  openConfirm(title,'即将执行：\n'+cmd,function(){sh(cmd,function(r){toast(r.ok?'写入命令已提交':'写入失败：'+(r.err||'未知'));addLog(cmd,'root');showOut(r);},'root');},okText||'确认写入');
+  openConfirm(title,'即将执行：\n'+cmd,function(){sh(cmd,function(r){toast(r.ok?'写入命令已提交':'写入失败：'+(r.err||'未知'));addLog(cmd,'root');showOut(r);},'root');},okText||'确认写入','Root 引擎写入 sysfs 节点，重启后可能失效；不当设置可能导致发热或耗电异常。');
 }
 function setGovernor(gov){
   var cmd='for p in /sys/devices/system/cpu/cpufreq/policy*; do echo '+gov+' > "$p/scaling_governor" 2>/dev/null; done; for p in /sys/devices/system/cpu/cpufreq/policy*; do echo "$p $(cat $p/scaling_governor 2>/dev/null)"; done';
@@ -1061,7 +1134,7 @@ function applyScene(sc){
 
 /* ================= 报告 / 导出 ================= */
 function reportText(){
-  var a=['星野调度 Scene Lite · 设备与调度报告','导出时间：'+nowStr(),'版本：1.6.0','',
+  var a=['星野调度 Scene Lite · 设备与调度报告','导出时间：'+nowStr(),'版本：1.7.0','',
     '【设备】','型号：'+(S.dev['ro.product.model']||'—')+' / '+(S.dev['ro.product.manufacturer']||'—'),
     'Android：'+(S.dev['ro.build.version.release']||'—')+' (SDK '+(S.dev['ro.build.version.sdk']||'—')+')',
     '平台：'+S.vendor+' · '+S.soc,'架构：'+S.arch,
@@ -1126,9 +1199,9 @@ window.__onState=function(st){
 function renderChips(){
   var p=$('topPill');if(!p)return;
   var r=rootOK(),s=shizukuOK();
-  if(r){p.className='pill ok';p.innerHTML='<span class="dot"></span>Root 已授权';}
-  else if(s){p.className='pill ok';p.innerHTML='<span class="dot"></span>Shizuku 已授权 · 只读';}
-  else{p.className='pill warn';p.innerHTML='<span class="dot"></span>未授权 / 只读';}
+  var tr=tier(),o=tierObj(tr);
+  p.className='pill '+o.c;
+  p.innerHTML='<span class="dot"></span>'+esc(o.n)+(tr<tierReal()?' · 已限制':'');
 }
 
 /* ================= 路由 ================= */
@@ -1150,7 +1223,7 @@ function renderDock(){
     var t=TABS[i],on=(root===t.k)||(['nodes','term','env','platform','cmdbook','logs','report','about','downloads',
       'shizuku','bind','battery','load','thermalpolicy','display','patrol','theme',
       'perm','props','network','tools','shortcuts','appinfo','files','freqs','probe',
-      'diag','node','history','tweaks','ecosystem','upstream','perf','diff'].indexOf(root)>=0&&t.k==='me');
+      'diag','node','history','tweaks','ecosystem','upstream','perf','diff','tier'].indexOf(root)>=0&&t.k==='me');
     h+='<div class="tb '+(on?'on':'')+'" onclick="go(\'#/'+t.k+'\')">'+ic(t.i)+t.n+'</div>';
   }
   $('dock').innerHTML=h;
@@ -1218,6 +1291,7 @@ function renderCurrent(){renderDock();var p=path(),k=p.split('/')[0];
   else if(k==='upstream')renderUpstream();
   else if(k==='perf')renderPerf();
   else if(k==='diff')renderDiff();
+  else if(k==='tier')renderTier();
   else renderHome();
 }
 window.addEventListener('hashchange',function(){$('view').scrollTop=0;renderCurrent();});
@@ -1228,12 +1302,13 @@ function subHead(title,back,right){
 /* ================= 页面：概览 ================= */
 function renderHome(){
   var r=rootOK(),dev=S.dev||{};
-  var h='<div class="hero"><span class="tag">SCENE LITE · v1.6.0</span><h1>性能，尽在掌控</h1>'
+  var h='<div class="hero"><span class="tag">SCENE LITE · v1.7.0</span><h1>性能，尽在掌控</h1>'
    +'<div class="sub">高通骁龙 / 联发科天玑 专项适配<br>CPU · GPU · 温控 · 帧率 一站式调度</div>'
    +'<div class="hz"><div class="ring" style="--p:'+modePercent()+'%"><div class="in"><b>'+modeLabel()+'</b><span>当前模式</span></div></div>'
    +'<div class="meta"><div>'+ic('chip','s')+' '+esc(S.vendor)+' · '+esc(S.soc)+'</div>'
    +'<div>'+ic('shield','s')+' '+(r?'Root 已授权 · uid '+(S.root.uid||'0'):(shizukuOK()?'Shizuku 已授权 · 只读':'只读模式 · 未授权'))+'</div>'
-   +'<div>'+ic('info','s')+' Android '+(dev['ro.build.version.release']||'—')+' · '+esc(S.arch)+'</div></div></div>'
+   +'<div>'+ic('info','s')+' Android '+(dev['ro.build.version.release']||'—')+' · '+esc(S.arch)+'</div>'
+   +'<div>'+ic('shield','s')+' 权限档位 '+esc(tierName(tier()))+' · '+esc(tierShort(tier()))+'</div></div></div>'
    +'<div class="chips"><span>CPU 策略 '+S.cpu.policies.length+'</span><span>最高温 '+tempStr()+'</span><span>'+ (S.fpsNow?S.fpsNow+' FPS':'帧率待采样') +'</span><span>命令手册 '+CMDBOOK.length+' 条</span></div></div>';
   if(!S.gpu.cur || !S.cpu.maxTemp || !S.mem.total || !S.bat.level){
     var miss=[];
@@ -1253,7 +1328,7 @@ function renderHome(){
    +metric('thermo','最高温度',tempVal(),'°C',tempPct(),tempNote())
    +metric('memory','内存已用',memUsedStr(),'',memPct(),memNote())
    +'</div>';
-  h+='<div class="sec">快捷入口<i></i><em>20 项</em></div><div class="grid g3">'
+  h+='<div class="sec">快捷入口<i></i><em>21 项</em></div><div class="grid g3">'
    +quick('cpu','CPU 调频','#/tune')
    +quick('gpu','GPU 调频','#/tune')
    +quick('thermo','温控管理','#/tune')
@@ -1274,6 +1349,7 @@ function renderHome(){
    +quick('terminal','上游核心','#/upstream')
    +quick('settings','体验设置','#/perf')
    +quick('chart','采集对比','#/diff')
+   +quick('shield','权限档位','#/tier')
    +'</div>';
   var shTip=shizukuOK()?
     '<div class="note">'+ic('check')+'<div>Shizuku 已授权：可读取系统级节点与 dumpsys 数据。若 GPU / 温度仍显示「—」，点 <b style="color:var(--cy)" onclick="go(\'#/probe\')">节点探测</b> 看本机实际暴露哪些路径；写入调频 / 温控节点仍需 Root。</div></div>':
@@ -1551,8 +1627,10 @@ function sceneImportDo(){
 
 /* ================= 页面：我的 ================= */
 function renderMe(){
-  var r=rootOK(),mode=execMode();
+  var r=rootOK(),mode=execMode(),tr=tier();
   var h='<div class="wrap"><div class="sec" style="margin-top:8px">权限与引擎<i></i></div>'
+   +'<div class="card tight" style="display:flex;gap:9px;align-items:center"><span class="pill '+esc(tierObj(tr).c)+'"><span class="dot"></span>当前 '+esc(tierName(tr))+'</span>'
+   +'<span style="flex:1"></span><button class="btn sm" onclick="go(\'#/tier\')">三档权限 ›</button></div>'
    +'<div class="card"><h4>Root 授权</h4>'
    +kv('状态',r?'已授权 · uid '+(S.root.uid||'0'):'未授权 / 只读')
    +kv('管理器',S.root.manager||'未检测到')+kv('su 路径',S.root.binary||'—')
@@ -1577,6 +1655,7 @@ function renderMe(){
    +'<div class="rv">'+ic('settings','s')+'</div></div>';
   h+='<div class="sec">工具与检测<i></i><em>'+(PATROL_CMDS.length)+' 条巡检命令</em></div>';
   var items=[
+    ['shield','权限档位','基础 / Shizuku / Root 三档，逐级解锁能力','#/tier'],
     ['settings','体验设置','简洁 / 低负载模式、采样间隔与数据管理','#/perf'],
     ['chart','采集对比','两次采集快照的指标变化与导出','#/diff'],
     ['bolt','性能配置','刷新率 / 动画 / 省电 / 性能模式 · Shizuku 可调','#/tweaks'],
@@ -1638,8 +1717,10 @@ function renderTerm(){
   var h=subHead('命令终端','#/me','<button class="btn sm" onclick="renderTerm()">清屏</button>');
   h+='<div class="wrap"><div class="card"><h4>执行 Shell 命令</h4>'
    +'<textarea class="in" id="termIn" placeholder="cat /proc/version">cat /proc/version</textarea>'
-   +'<div class="btnRow"><button class="btn pri" onclick="termRun()">'+ic('play','s')+' 执行</button>'
-   +'<button class="btn" onclick="termRun(\'root\')">以 Root 执行</button>'
+   +'<div class="tierBar"><span class="pill '+esc(tierObj(tier()).c)+'"><span class="dot"></span>'+esc(tierName(tier()))+'</span>'
+   +'<span>'+(canTier(2)?'终端已解锁':'基础模式只能看，点「权限档位」升级')+'</span></div>'
+   +'<div class="btnRow"><button class="btn '+(canTier(2)?'pri':'')+'" onclick="termRun()">'+ic('play','s')+' 执行</button>'
+   +'<button class="btn" onclick="termRun(\'root\')">'+(canTier(3)?'':'🔒 ')+'以 Root 执行</button>'
    +'<button class="btn" onclick="document.getElementById(\'termIn\').value=\'\'">清空</button></div>'
    +'<pre class="code" id="termOut">输出会显示在这里…</pre></div>';
   h+='<div class="sec">快捷命令<i></i><em>点击填入</em></div><div class="tags">';
@@ -1656,6 +1737,9 @@ function renderTerm(){
 function termFill(i){$('termIn').value=CMDBOOK[i][1];toast('已填入命令');}
 function termFillCmd(c){$('termIn').value=c;toast('已填入命令');}
 function termRun(mode){
+  var need=(mode==='root')?3:2;
+  if(!guardTier(need,mode==='root'?'以 Root 执行命令':'命令终端执行',
+    '基础模式只能查看数据，不执行任何 Shell 命令。'))return;
   var c=$('termIn').value.trim();if(!c){toast('请输入命令');return;}
   $('termOut').textContent='执行中…';
   sh(c,function(r){var o=$('termOut');if(o)o.textContent=(r.out||'')+(r.err?'\n[stderr] '+r.err:'')||'（无输出）';},mode||'auto');
@@ -1818,20 +1902,21 @@ function renderReport(){
 function renderAbout(){
   var h=subHead('关于与开源','#/me');
   h+='<div class="wrap"><div class="hero" style="margin:6px 0 14px"><span class="tag">OPEN SOURCE</span><h1>星野调度 · Scene Lite</h1>'
-   +'<div class="sub">v1.6.0 · 独立实现的性能调度工具<br>参考 星野Scene (HoshinoScene-oss) 的功能设计</div></div>';
+   +'<div class="sub">v1.7.0 · 独立实现的性能调度工具<br>参考 星野Scene (HoshinoScene-oss) 的功能设计</div></div>';
   h+='<div class="card"><h4>来源与授权</h4><p>功能设计参考 GitHub 仓库 <b>xingyeovo/HoshinoScene-oss</b>（星野Scene），该项目以 MIT License 开源分发。本应用按 MIT 许可保留原项目版权声明，完整许可文本随包附于 assets/LICENSE.txt。</p>'
    +'<div class="tags"><span class="tag cy">MIT</span><span class="tag pu">独立实现</span><span class="tag or">非官方版本</span></div>'
    +'<div class="btnRow"><button class="btn" onclick="copyStr(\'https://github.com/xingyeovo/HoshinoScene-oss\')">复制仓库地址</button>'
    +'<button class="btn" onclick="openLicense()">查看 MIT 全文</button></div></div>';
   h+='<div class="card"><h4>实现说明</h4><p>原仓库是包含 300+ Java 源文件、native 层、kr-script 平台脚本与反编译归档的完整 Gradle 工程，需要 JDK 17 + Android SDK 36 + Gradle 8.13 + AGP 8.13 才能从源码构建。本环境不具备上述工具链，因此本应用是<b>按功能设计独立实现</b>的新应用：不复用其反编译产物、不沿用其签名密钥、不使用原包名 com.omarea.vtools，也不冒充官方新版本。</p></div>';
-  h+='<div class="card"><h4>v1.6.0 更新</h4><p>· 流畅度重做：高频刷新不再整页重建，改为就地更新指标卡数值/进度/脚注，滚动位置与输入焦点不再丢失；搜索输入防抖并自动恢复光标<br>· 采集加并发锁与回调队列，杜绝定时器叠加导致重复 shell；命令执行改固定线程池、缩短卡住命令的等待<br>· 新增「体验设置」：简洁模式（关闭动效与阴影）、低负载模式（自动采样降频）、采样间隔、数据清理与采集状态统计<br>· 新增「采集对比」：自动记录最多 24 次采集快照，任选两次对比 CPU / GPU / 温度 / 电量 / 内存变化，可导出<br>· 节点读取支持常用路径收藏（本地持久化）；顶栏采集中提示、toast 去重、数字等宽、长列表按需渲染<br>· 细节：监控页每 2.5 秒不再整页重绘、状态条与引导文案随数据局部更新、7 段采集文案修正</p></div>';
-  h+='<div class="card"><h4>v1.6.0 之前的更新</h4><p>· 整合 GitHub 上游星野Scene 开源工程的核心源码与文档到本仓库 references/，App 内新增「上游核心」页可浏览 585 个核心文件清单<br>· 调研并整合 Shizuku / KernelSU / Magisk / APatch / Kernel Adiutor / SmartPack / LibChecker 等开源玩机工具的常见能力，新增「性能配置」与「开源生态」页<br>· GPU 采集扩展 KGSL 内核侧字段：型号、负载百分比、clock_mhz、freq_table_mhz、devfreq 调速器、GPU 温度、min/max_clock_mhz，以及 Mali 利用率<br>· 采集段由 6 段增加到 7 段，新增系统级状态（刷新率、动画缩放、省电、固定性能、冻结器、温控状态）<br>· 性能配置页的写入操作均需二次确认，重启后可能失效；本应用不提供 Root 方案</p></div>';
+  h+='<div class="card"><h4>v1.7.0 更新</h4><p>· 新增真正生效的三档权限：基础模式只能看、Shizuku 模式解锁更多权限、Root 模式开放所有权限<br>· Shizuku 档可直接使用性能配置（刷新率 / 动画 / 省电 / 冻结器）与命令终端，无需 Root<br>· 新增「权限档位」页：三档能力矩阵、当前档位判定、手动限制上限（Root 用户可主动降档防误写）、逐级升级引导<br>· 所有写入入口接入统一门禁，基础档锁定全部写入与 Shell 执行；顶栏 / 概览 / 我的 / 终端 / 性能配置同步显示档位<br>· 二次确认警示按档位区分（系统设置写入 vs sysfs 节点写入），不再一律提示「需要 Root」</p></div>';
+  h+='<div class="card"><h4>v1.7.0 之前的更新</h4><p>· 流畅度重做：高频刷新不再整页重建，改为就地更新指标卡数值/进度/脚注，滚动位置与输入焦点不再丢失；搜索输入防抖并自动恢复光标<br>· 采集加并发锁与回调队列，杜绝定时器叠加导致重复 shell；命令执行改固定线程池、缩短卡住命令的等待<br>· 新增「体验设置」：简洁模式（关闭动效与阴影）、低负载模式（自动采样降频）、采样间隔、数据清理与采集状态统计<br>· 新增「采集对比」：自动记录最多 24 次采集快照，任选两次对比 CPU / GPU / 温度 / 电量 / 内存变化，可导出<br>· 节点读取支持常用路径收藏（本地持久化）；顶栏采集中提示、toast 去重、数字等宽、长列表按需渲染<br>· 细节：监控页每 2.5 秒不再整页重绘、状态条与引导文案随数据局部更新、7 段采集文案修正</p></div>';
+  h+='<div class="card"><h4>v1.6.0 及更早</h4><p>· 整合 GitHub 上游星野Scene 开源工程的核心源码与文档到本仓库 references/，App 内新增「上游核心」页可浏览 585 个核心文件清单<br>· 调研并整合 Shizuku / KernelSU / Magisk / APatch / Kernel Adiutor / SmartPack / LibChecker 等开源玩机工具的常见能力，新增「性能配置」与「开源生态」页<br>· GPU 采集扩展 KGSL 内核侧字段：型号、负载百分比、clock_mhz、freq_table_mhz、devfreq 调速器、GPU 温度、min/max_clock_mhz，以及 Mali 利用率<br>· 采集段由 6 段增加到 7 段，新增系统级状态（刷新率、动画缩放、省电、固定性能、冻结器、温控状态）<br>· 性能配置页的写入操作均需二次确认，重启后可能失效；本应用不提供 Root 方案</p></div>';
   h+='<div class="card"><h4>v1.5.0 及更早</h4><p>· 修复真机回归：v1.3 把 6 段采集拼成一条长命令，嵌套引号经 su -c 二次解析后让 shell 提前退出，导致只有 CPU 有值、GPU/电池/温度/内存全丢。现在拆成 6 条独立短命令并发执行，单段失败不影响其它<br>· 全部消除嵌套双引号，复杂判断移到前端；GPU 候选路径由前端择取<br>· 新增「采集诊断」页：逐段显示引擎 / 退出码 / 耗时 / 输出长度 / 原始输出，单段可重跑<br>· 新增「节点读取」页：输入任意 sysfs 路径直接读值，内置常用节点<br>· 新增「历史曲线」页：CPU / GPU 频率、温度、电量多线趋势<br>· 修复大字号下顶部标题被挤成竖排；内存读不到显示「—」而非 0 B；空值卡片可点进诊断</p></div>';
   h+='<div class="card"><h4>v1.4.0 及更早</h4><p>· 重写 GPU / 电池 / 温度采集：覆盖联发科天玑（mt6989）的 devfreq(gpu/ged/mali)、power_supply 与 thermal_zone，单位自适应 Hz / kHz / 1/1000°C<br>· 修复 GPU 平台误判（旧版把命令里的 ===QCOM=== 标签当成高通）<br>· 新增「全核频率实时」页：每个 policy、cpu0~cpu7、GPU 频率与档位，1.5/2.5/5 秒实时刷新<br>· 新增「节点探测」页：列出本机实际暴露的路径与原始值，一键复制诊断<br>· 读不到的数值改为显示「—」而不是 0，提供重新检测入口；报告 / CSV 同步修正</p></div>';
   h+='<div class="card"><h4>v1.3.0 及更早</h4><p>· 修复 Shizuku 申请顺序：现在优先弹出 Shizuku 原生「始终允许 / 拒绝」授权框，不再被系统权限框抢先拦截<br>· 新增权限模式中心（零权限 / Shizuku / Root）与首次启动授权向导<br>· 新增 系统属性浏览器、网络与连接、传感器与小工具、桌面快捷方式、应用速查、存储与文件 6 个功能页<br>· 状态栏随主题变色；修复按钮文字折行；授权拒绝 / 系统权限缺失都有明确引导</p></div>';
   h+='<div class="card"><h4>v1.2.0 及更早</h4><p>· 新增 Shizuku 授权中心：一键申请、状态检测、授权测试、停用特权与撤销<br>· UI 提亮并支持 深空 / 浅色 / 极夜 三套主题与大字号<br>· 新增 应用-场景绑定、电池详情、CPU 负载曲线、温控策略、屏幕信息、一键巡检<br>· 报告支持 CSV 导出；Root 授权失败时给出管理器直达引导</p></div>';
   h+='<div class="card"><h4>能力与边界</h4>'
-   +kv('包名','com.yuanbao.scenelite')+kv('版本','1.6.0 (7)')
+   +kv('包名','com.yuanbao.scenelite')+kv('版本','1.7.0 (8)')
    +kv('最低 Android','6.0 (API 23)')+kv('targetSdk','27')
    +kv('权限','Root / Shizuku 可选')+kv('联网','仅打开官方页 / 你填的地址')
    +kv('数据','全部本机，不上传')+'</div>';
@@ -2428,17 +2513,25 @@ var PERM_MODES=[
    li:['基础 / Shizuku 模式全部能力','切换 CPU governor 与频率上限','写入 GPU / 温控等受保护节点','写入前需二次确认，重启可能失效'],tag:'需 su · 有风险'}
 ];
 function loadPerm(){
-  try{S.permMode=localStorage.getItem('scenelite_perm')||'';}catch(e){S.permMode='';}
-  if(!S.permMode){
+  var cap=S.tierCap;
+  if(cap==='auto'||cap==null){
     S.permMode=rootOK()?'root':(shizukuOK()?'shizuku':'basic');
-  }
+  }else S.permMode=['','basic','shizuku','root'][Number(cap)]||'basic';
   try{S.autoRefresh=localStorage.getItem('scenelite_autorefresh')!=='0';}catch(e){S.autoRefresh=true;}
   try{S.onboardDone=localStorage.getItem('scenelite_onboard')==='1';}catch(e){S.onboardDone=false;}
 }
 function permPick(k){
-  S.permMode=k;
+  var n=k==='root'?3:(k==='shizuku'?2:1);
+  if(n>tierReal()){
+    S.tierCap='auto';
+    try{localStorage.setItem('scenelite_tiercap','auto');}catch(e){}
+    S.permMode=k;
+    try{localStorage.setItem('scenelite_perm',k);}catch(e){}
+    if(k==='shizuku')permApplyShizuku();else permApplyRoot();
+    renderPerm();return;
+  }
   try{localStorage.setItem('scenelite_perm',k);}catch(e){}
-  renderPerm();
+  tierSet(n);
 }
 function permApply(){
   var k=S.permMode;
@@ -2479,19 +2572,21 @@ function permToggleAuto(){
 }
 function renderPerm(){
   loadPerm();
-  var active=rootOK()?'root':(shizukuOK()?'shizuku':'basic');
-  var h='<div class="permHead"><div class="ph"><b>权限模式</b><span>高能读的节点越多，越能看清设备；只有 Root 才会改动系统设置</span></div>'
+  var active=['','basic','shizuku','root'][tier()]||'basic';
+  var h='<div class="permHead"><div class="ph"><b>权限模式</b><span>三档逐级解锁：基础只能看 · Shizuku 更多权限 · Root 开放全部</span></div>'
    +'<button class="pb" onclick="permToggleAuto()" title="暂停/恢复自动刷新">'+ic(S.autoRefresh?'stop':'play')+'</button>'
    +'<button class="pb" onclick="permRefresh()" title="刷新状态">'+ic('refresh')+'</button></div>';
-  h+='<div class="wrap"><div class="card tight" style="display:flex;gap:9px;align-items:center"><span class="pill '+(active!=='basic'?'ok':'warn')+'"><span class="dot"></span>当前：'+esc(permName(active))+'</span>'
-   +'<span style="flex:1"></span><span class="hint">'+(S.autoRefresh?'自动刷新开':'自动刷新已暂停')+'</span></div>';
+  h+='<div class="wrap"><div class="card tight" style="display:flex;gap:9px;align-items:center"><span class="pill '+esc(tierObj(tier()).c)+'"><span class="dot"></span>生效：'+esc(permName(active))+'</span>'
+   +'<span style="flex:1"></span><span class="hint">'+(S.tierCap==='auto'?'自动跟随授权':'手动上限 '+esc(tierName(Number(S.tierCap))))+'</span></div>'
+   +'<div class="btnRow"><button class="btn '+(S.tierCap==='auto'?'pri':'')+'" onclick="tierSet(\'auto\')">自动跟随授权状态</button>'
+   +'<button class="btn" onclick="go(\'#/tier\')">能力矩阵 ›</button></div>';
   for(var i=0;i<PERM_MODES.length;i++){
-    var m=PERM_MODES[i],on=S.permMode===m.k,real=active===m.k;
+    var m=PERM_MODES[i],on=S.permMode===m.k,real=active===m.k,unlocked=(i+1)<=tier();
     h+='<div class="modeCard '+(on?'on':'')+'" onclick="permPick(\''+m.k+'\')">'
      +'<div class="mcH"><div class="mci">'+ic(m.i)+'</div><div class="mct"><b>'+esc(m.n)+'</b><span>'+esc(m.d)+'</span></div>'
      +'<div class="mck">'+(on?ic('check','s'):'')+'</div></div><ul>';
     for(var j=0;j<m.li.length;j++)h+='<li>'+esc(m.li[j])+'</li>';
-    h+='</ul><span class="mcTag">'+esc(m.tag)+(real?' · 已生效':'')+'</span></div>';
+    h+='</ul><span class="mcTag">'+esc(m.tag)+(real?' · 已生效':(unlocked?' · 已解锁':' · 需升级'))+'</span></div>';
   }
   h+='<button class="bigCta" onclick="permApply()">'+(S.permMode==='basic'?'使用基础模式':S.permMode==='shizuku'?'请求 Shizuku 授权':'申请 Root 授权')+'</button>'
    +'<button class="bigCta sec" onclick="go(\'#/shizuku\')">查看 Shizuku 授权明细与测试</button>';
@@ -3476,25 +3571,22 @@ var CORE_SELECTED=409;
 var CORE_GROUPS={"根目录 / 其它": [".gitignore", "LICENSE", "README.md", "app/build.gradle", "app/proguard-rules.pro", "app/src/main/AndroidManifest.xml", "build.gradle", "gradle.properties", "gradle/wrapper/gradle-wrapper.properties", "settings.gradle", "signing/AndroidManifest.original.xml", "signing/README.md", "signing/signature.data"], "Assets 资源与配置": ["app/src/main/assets/addin/alive_benchmark.sh", "app/src/main/assets/addin/force_compact.sh", "app/src/main/assets/addin/install_busybox.sh", "app/src/main/assets/addin/magisk_mount.sh", "app/src/main/assets/addin/pay/payment-guide-paypal.html", "app/src/main/assets/addin/pay/payment-guide.html", "app/src/main/assets/addin/swap_control.sh", "app/src/main/assets/addin/zram_control.sh", "app/src/main/assets/categories.json", "app/src/main/assets/custom-command/AccessibilityService(Disable).sh", "app/src/main/assets/custom-command/AccessibilityService(Enable).sh", "app/src/main/assets/custom-command/AirplaneMode(OFF).sh", "app/src/main/assets/custom-command/AirplaneMode(ON).sh", "app/src/main/assets/custom-command/Dex2oat(Everything).sh", "app/src/main/assets/custom-command/Dex2oat(Speed).sh", "app/src/main/assets/custom-command/Dex2oat(Speed-profile).sh", "app/src/main/assets/custom-command/FSTRIM.sh", "app/src/main/assets/custom-command/GPS(OFF).sh", "app/src/main/assets/custom-command/GPS(ON).sh", "app/src/main/assets/custom-command/MobileData(OFF).sh", "app/src/main/assets/custom-command/MobileData(ON).sh", "app/src/main/assets/custom-command/Power-Reboot.sh", "app/src/main/assets/custom-command/Power-Shutdown.sh", "app/src/main/assets/custom-command/WiFi(OFF).sh", "app/src/main/assets/custom-command/WiFi(ON).sh", "app/src/main/assets/custom.json", "app/src/main/assets/custom_fas.json", "app/src/main/assets/dexopt/baseline.prof", "app/src/main/assets/dexopt/baseline.profm", "app/src/main/assets/fas_blacklist.txt", "app/src/main/assets/fas_fps_offset.txt", "app/src/main/assets/fas_whitelist.txt", "app/src/main/assets/kr-script.conf", "app/src/main/assets/outside.json", "app/src/main/assets/refresh_rate.txt", "app/src/main/assets/toolkit/binary_exist.sh", "app/src/main/assets/toolkit/item_exist.sh", "app/src/main/assets/toolkit/kr_install_busybox.sh", "app/src/main/assets/toolkit/pipe", "app/src/main/assets/toolkit/run", "app/src/main/assets/xposed_init"], "kr-script 平台脚本": ["app/src/main/assets/kr-script/aosp/aosp.xml", "app/src/main/assets/kr-script/aosp/network_checker_get.sh", "app/src/main/assets/kr-script/aosp/network_checker_set.sh", "app/src/main/assets/kr-script/aosp/network_checker_summary.sh", "app/src/main/assets/kr-script/aosp/night_mode.sh", "app/src/main/assets/kr-script/aosp/ntp_set.sh", "app/src/main/assets/kr-script/aosp/pl/options.sh", "app/src/main/assets/kr-script/aosp/pl/set.sh", "app/src/main/assets/kr-script/aosp/ps/get.sh", "app/src/main/assets/kr-script/aosp/ps/set.sh", "app/src/main/assets/kr-script/aosp/rotation.sh", "app/src/main/assets/kr-script/apps/apps.xml", "app/src/main/assets/kr-script/apps/gapps_get.sh", "app/src/main/assets/kr-script/apps/gapps_set.sh", "app/src/main/assets/kr-script/apps/gcm_get.sh", "app/src/main/assets/kr-script/apps/gcm_set.sh", "app/src/main/assets/kr-script/apps/install-location-summary.sh", "app/src/main/assets/kr-script/apps/launcher/get.sh", "app/src/main/assets/kr-script/apps/launcher/options.sh", "app/src/main/assets/kr-script/apps/launcher/set.sh", "app/src/main/assets/kr-script/battery/battery.xml", "app/src/main/assets/kr-script/battery/doze_clear.sh", "app/src/main/assets/kr-script/common/android_n.sh", "app/src/main/assets/kr-script/common/android_o.sh", "app/src/main/assets/kr-script/common/android_p.sh", "app/src/main/assets/kr-script/common/android_q.sh", "app/src/main/assets/kr-script/common/empty", "app/src/main/assets/kr-script/common/flyme_support.sh", "app/src/main/assets/kr-script/common/gapps_support.sh", "app/src/main/assets/kr-script/common/magisk.sh", "app/src/main/assets/kr-script/common/magisk_replace.sh", "app/src/main/assets/kr-script/common/miui_support.sh", "app/src/main/assets/kr-script/common/mount.sh", "app/src/main/assets/kr-script/common/mtk_ppm.sh", "app/src/main/assets/kr-script/common/mtk_v2.sh", "app/src/main/assets/kr-script/common/oppo_support.sh", "app/src/main/assets/kr-script/common/props.sh", "app/src/main/assets/kr-script/common/qualcomm.sh", "app/src/main/assets/kr-script/common/vivo_support.sh", "app/src/main/assets/kr-script/developer/ab_updater.sh", "app/src/main/assets/kr-script/developer/adb_remote_get.sh", "app/src/main/assets/kr-script/developer/adb_remote_set.sh", "app/src/main/assets/kr-script/developer/adb_remote_summary.sh", "app/src/main/assets/kr-script/developer/anr_get.sh", "app/src/main/assets/kr-script/developer/anr_set.sh", "app/src/main/assets/kr-script/developer/developer.xml", "app/src/main/assets/kr-script/developer/hide_errordialog_get.sh", "app/src/main/assets/kr-script/developer/hide_errordialog_set.sh", "app/src/main/assets/kr-script/developer/hwui_render/get.sh", "app/src/main/assets/kr-script/developer/hwui_render/options.sh", "app/src/main/assets/kr-script/developer/hwui_render/set.sh", "app/src/main/assets/kr-script/developer/hwui_render/summary.sh", "app/src/main/assets/kr-script/developer/hwui_vulkan/get.sh", "app/src/main/assets/kr-script/developer/hwui_vulkan/set.sh", "app/src/main/assets/kr-script/display/animation/options.sh", "app/src/main/assets/kr-script/display/animation/options2.sh", "app/src/main/assets/kr-script/display/animation/set.sh", "app/src/main/assets/kr-script/display/brightness.sh", "app/src/main/assets/kr-script/display/display.xml", "app/src/main/assets/kr-script/display/display_modes.sh", "app/src/main/assets/kr-script/display/force_resize_get.sh", "app/src/main/assets/kr-script/display/force_resize_set.sh", "app/src/main/assets/kr-script/display/mainkey_get.sh", "app/src/main/assets/kr-script/display/mainkey_set.sh", "app/src/main/assets/kr-script/display/mat4.sh", "app/src/main/assets/kr-script/executor.sh", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/module.prop", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/module_uninstall.sh", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/post-fs-data.sh", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/service.sh", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/setup.sh", "app/src/main/assets/kr-script/flyme/extreme_gt_flyme/uninstall.sh", "app/src/main/assets/kr-script/flyme/flyme.xml", "app/src/main/assets/kr-script/img/bootdevice.sh", "app/src/main/assets/kr-script/img/img.xml", "app/src/main/assets/kr-script/img/payload-dumper-go.sh", "app/src/main/assets/kr-script/img/twrp_install.sh", "app/src/main/assets/kr-script/img/twrp_mode.sh", "app/src/main/assets/kr-script/img/vab_slot.sh", "app/src/main/assets/kr-script/img/vendor_boot_rec.sh", "app/src/main/assets/kr-script/miui/ai_key/get.sh", "app/src/main/assets/kr-script/miui/ai_key/key_code.sh", "app/src/main/assets/kr-script/miui/ai_key/options.sh", "app/src/main/assets/kr-script/miui/ai_key/options.txt", "app/src/main/assets/kr-script/miui/ai_key/set.sh", "app/src/main/assets/kr-script/miui/ai_key/summary.sh", "app/src/main/assets/kr-script/miui/ai_key/support.sh", "app/src/main/assets/kr-script/miui/edge/get.sh", "app/src/main/assets/kr-script/miui/edge/set.sh", "app/src/main/assets/kr-script/miui/edge/summary.sh", "app/src/main/assets/kr-script/miui/edge/support.sh", "app/src/main/assets/kr-script/miui/haptic/get.sh", "app/src/main/assets/kr-script/miui/haptic/set.sh", "app/src/main/assets/kr-script/miui/haptic/summary.sh", "app/src/main/assets/kr-script/miui/haptic/support.sh", "app/src/main/assets/kr-script/miui/miui-thermal.xml", "app/src/main/assets/kr-script/miui/miui.xml", "app/src/main/assets/kr-script/miui/miui_hide_nav_get.sh", "app/src/main/assets/kr-script/miui/miui_hide_nav_set.sh", "app/src/main/assets/kr-script/miui/miui_update_get.sh", "app/src/main/assets/kr-script/miui/miui_update_set.sh", "app/src/main/assets/kr-script/miui/resources/com.miui.home", "app/src/main/assets/kr-script/miui/resources/framework-res", "app/src/main/assets/kr-script/miui/thermal_conf3/config.sh", "app/src/main/assets/kr-script/miui/thermal_conf3/summary.sh", "app/src/main/assets/kr-script/more.xml", "app/src/main/assets/kr-script/mtk/eem_service.sh", "app/src/main/assets/kr-script/mtk/install_eem_module.sh", "app/src/main/assets/kr-script/mtk/mtk.sh", "app/src/main/assets/kr-script/mtk/mtk_utils.sh", "app/src/main/assets/kr-script/mtk/mtk_utils_v2.sh", "app/src/main/assets/kr-script/mtk/mtk_v2.sh", "app/src/main/assets/kr-script/mtk/mtk_v2_env.sh", "app/src/main/assets/kr-script/mtk/power_app_cfg_remove.sh", "app/src/main/assets/kr-script/mtk/power_app_cfg_restore.sh", "app/src/main/assets/kr-script/mtk/powerscntbl_remove.sh", "app/src/main/assets/kr-script/mtk/powerscntbl_restore.sh", "app/src/main/assets/kr-script/mtk/xml_builder.sh", "app/src/main/assets/kr-script/oppo/accessibility_turn_off.sh", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/power_app_cfg.xml", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/powercontable.xml", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/powerscntbl.xml", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/service.sh", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/tp/ht120.mtc", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/tp/thermal.conf", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/tp/thermal.off.conf", "app/src/main/assets/kr-script/oppo/extreme_gt/d1x00/tp/thermal_policy_08", "app/src/main/assets/kr-script/oppo/extreme_gt/module.prop", "app/src/main/assets/kr-script/oppo/extreme_gt/post-fs-data.sh", "app/src/main/assets/kr-script/oppo/extreme_gt/service.sh", "app/src/main/assets/kr-script/oppo/extreme_gt/setup.sh", "app/src/main/assets/kr-script/oppo/extreme_gt/uninstall.sh", "app/src/main/assets/kr-script/oppo/installer_scan/get.sh", "app/src/main/assets/kr-script/oppo/installer_scan/set.sh", "app/src/main/assets/kr-script/oppo/installer_scan/support.sh", "app/src/main/assets/kr-script/oppo/oppo.xml", "app/src/main/assets/kr-script/other/377_key/get.sh", "app/src/main/assets/kr-script/other/377_key/options.sh", "app/src/main/assets/kr-script/other/377_key/options.txt", "app/src/main/assets/kr-script/other/377_key/set.sh", "app/src/main/assets/kr-script/other/377_key/summary.sh", "app/src/main/assets/kr-script/other/377_key/support.sh", "app/src/main/assets/kr-script/other/emmc/emmc_detail.sh", "app/src/main/assets/kr-script/other/emmc/emmc_summary.sh", "app/src/main/assets/kr-script/other/other.xml", "app/src/main/assets/kr-script/other/resurgence/disable_module.sh", "app/src/main/assets/kr-script/other/resurgence/module.prop", "app/src/main/assets/kr-script/other/resurgence/post-fs-data.sh", "app/src/main/assets/kr-script/other/resurgence/reset_display.sh", "app/src/main/assets/kr-script/other/resurgence/restore_apps.sh", "app/src/main/assets/kr-script/other/resurgence/service.sh", "app/src/main/assets/kr-script/other/resurgence/set.sh", "app/src/main/assets/kr-script/other/sensor_values.sh", "app/src/main/assets/kr-script/other/thermal/options.sh", "app/src/main/assets/kr-script/other/thermal/service.sh", "app/src/main/assets/kr-script/other/thermal/set.sh", "app/src/main/assets/kr-script/other/thermal/value.sh", "app/src/main/assets/kr-script/other/thread_count_options.sh", "app/src/main/assets/kr-script/other/ufs/ufs_detail.sh", "app/src/main/assets/kr-script/other/ufs/ufs_summary.sh", "app/src/main/assets/kr-script/qualcomm/cpu_voltage.sh", "app/src/main/assets/kr-script/qualcomm/ddr.sh", "app/src/main/assets/kr-script/qualcomm/ddrqos.sh", "app/src/main/assets/kr-script/qualcomm/l3.sh", "app/src/main/assets/kr-script/qualcomm/llcc.sh", "app/src/main/assets/kr-script/qualcomm/msm_booster_get.sh", "app/src/main/assets/kr-script/qualcomm/msm_booster_set.sh", "app/src/main/assets/kr-script/qualcomm/msm_booster_support.sh", "app/src/main/assets/kr-script/qualcomm/msm_perfd_get.sh", "app/src/main/assets/kr-script/qualcomm/msm_perfd_set.sh", "app/src/main/assets/kr-script/qualcomm/msm_perfd_support.sh", "app/src/main/assets/kr-script/qualcomm/qualcomm.xml", "app/src/main/assets/kr-script/vivo/vivo.xml"], "Java 源码（代表文件）": ["app/src/main/java/a/Cdo.java", "app/src/main/java/a/Cif.java", "app/src/main/java/a/a0.java", "app/src/main/java/a/a00.java", "app/src/main/java/a/a01.java", "app/src/main/java/a/a1.java", "app/src/main/java/a/a10.java", "app/src/main/java/a/a11.java", "app/src/main/java/a/a2.java", "app/src/main/java/a/a20.java", "app/src/main/java/a/a21.java", "app/src/main/java/a/a3.java", "app/src/main/java/a/a30.java", "app/src/main/java/a/a31.java", "app/src/main/java/a/a4.java", "app/src/main/java/a/a40.java", "app/src/main/java/a/a41.java", "app/src/main/java/a/a5.java", "app/src/main/java/a/a50.java", "app/src/main/java/a/a51.java", "app/src/main/java/a/a6.java", "app/src/main/java/a/a60.java", "app/src/main/java/a/a61.java", "app/src/main/java/a/a7.java"], "文档": ["docs/RECOVERY.md", "docs/build-assembleDebug.log"], "Native / BPF / 反汇编": ["native/ARCHITECTURE.md", "native/bpf/Makefile", "native/bpf/analysis/bpf_arm64_bpfel.btf.hex.txt", "native/bpf/analysis/bpf_arm64_bpfel.relocs.txt", "native/bpf/analysis/bpf_arm64_bpfel.sections.txt", "native/bpf/analysis/bpf_arm64_bpfel.strings.txt", "native/bpf/analysis/bpf_arm64_bpfel.symbols.txt", "native/bpf/analysis/btf_dump.py", "native/bpf/analysis/kprobe_sys_execve.btf.hex.txt", "native/bpf/analysis/kprobe_sys_execve.relocs.txt", "native/bpf/analysis/kprobe_sys_execve.sections.txt", "native/bpf/analysis/kprobe_sys_execve.strings.txt", "native/bpf/analysis/kprobe_sys_execve.symbols.txt", "native/bpf/analysis/rebuilt_kprobe_sys_execve.o", "native/bpf/analysis/rebuilt_scheduler_fas_bpf.o", "native/bpf/analysis/rebuilt_tracepoint_thread.o", "native/bpf/analysis/tracepoint_thread.btf.hex.txt", "native/bpf/analysis/tracepoint_thread.relocs.txt", "native/bpf/analysis/tracepoint_thread.sections.txt", "native/bpf/analysis/tracepoint_thread.strings.txt", "native/bpf/analysis/tracepoint_thread.symbols.txt", "native/bpf/bpf_arm64_bpfel.o", "native/bpf/disasm/bpf_arm64_bpfel.asm", "native/bpf/disasm/kprobe_sys_execve.asm", "native/bpf/disasm/tracepoint_thread.asm", "native/bpf/kprobe_sys_execve.o", "native/bpf/src/bpf_common.h", "native/bpf/src/kprobe_sys_execve.c", "native/bpf/src/scheduler_fas_bpf.c", "native/bpf/src/tracepoint_thread.c", "native/bpf/tracepoint_thread.o", "native/disassembly/full.asm", "native/disassembly/getKernelPropLong.asm", "native/disassembly/getVulkanDeviceInfoMap.asm", "native/disassembly/jstringToChar.asm", "native/prebuilt-binaries/busybox/applets.txt", "native/prebuilt-binaries/daemon/entry-disassembly.asm", "native/prebuilt-binaries/daemon/strings-extract.txt", "native/prebuilt-binaries/daemon/unpack/tools/__pycache__/nrv2b.cpython-311.pyc", "native/prebuilt-binaries/daemon/unpack/tools/dump_regions.gdb", "native/prebuilt-binaries/daemon/unpack/tools/emu_stub.py", "native/prebuilt-binaries/daemon/unpack/tools/keystream_analysis.py", "native/prebuilt-binaries/daemon/unpack/tools/nrv2b.py", "native/prebuilt-binaries/daemon/unpack/tools/rebuild_elf.py", "native/prebuilt-binaries/daemon/unpack/tools/run_unpack.sh", "native/prebuilt-binaries/scripts/assets_toolkit/binary_exist.sh", "native/prebuilt-binaries/scripts/assets_toolkit/item_exist.sh", "native/prebuilt-binaries/scripts/assets_toolkit/kr_install_busybox.sh", "native/prebuilt-binaries/scripts/assets_toolkit/pipe", "native/prebuilt-binaries/scripts/assets_toolkit/run", "native/prebuilt-binaries/scripts/res_raw/change_mac_1", "native/prebuilt-binaries/scripts/res_raw/change_mac_2", "native/prebuilt-binaries/scripts/res_raw/install_apk", "native/prebuilt-binaries/scripts/res_raw/install_image", "native/prebuilt-binaries/scripts/res_raw/module_system_prop", "native/prebuilt-binaries/scripts/res_raw/rish", "native/prebuilt-binaries/scripts/res_raw/up", "native/prebuilt-binaries/scripts/res_raw/up_adb_android12.sh", "native/prebuilt-binaries/scripts/res_raw_json/perf_bypass_power", "native/prebuilt-binaries/scripts/res_raw_json/perf_controller", "native/prebuilt-binaries/scripts/res_raw_json/perf_core_allocation", "native/prebuilt-binaries/scripts/res_raw_json/perf_limiter", "native/prebuilt-binaries/scripts/res_raw_json/perf_stune", "native/prebuilt-binaries/scripts/res_raw_json/perf_uclamp", "native/prebuilt-binaries/scripts/res_raw_json/static_ops.json", "native/prebuilt-binaries/scripts/res_raw_json/static_ops_map.json", "native/src/CMakeLists.txt", "native/src/jni_utils.h", "native/src/native-lib.cpp"], "工程还原工具": ["tools/apply_r_map.py", "tools/build_obf_classes.sh", "tools/collect_a_refs.py", "tools/dedupe_lib_resources.py", "tools/fix/__pycache__/align_lib_members.cpython-311.pyc", "tools/fix/__pycache__/apply_field_deobf.cpython-311.pyc", "tools/fix/__pycache__/apply_lib_deobf.cpython-311.pyc", "tools/fix/__pycache__/apply_lib_member_map.cpython-311.pyc", "tools/fix/__pycache__/apply_lib_shortmap.cpython-311.pyc", "tools/fix/__pycache__/apply_method_deobf.cpython-311.pyc", "tools/fix/__pycache__/deobf_androidx.cpython-311.pyc", "tools/fix/__pycache__/fix_inlined_anon.cpython-311.pyc", "tools/fix/__pycache__/gen_lib_member_map.cpython-311.pyc", "tools/fix/__pycache__/hoist_dropped_locals.cpython-311.pyc", "tools/fix/__pycache__/insert_casts.cpython-311.pyc", "tools/fix/__pycache__/rewrite_renamed_field_refs.cpython-311.pyc", "tools/fix/add_abstract_impls.py", "tools/fix/add_missing_imports.py", "tools/fix/add_noarg_ctor.py", "tools/fix/align_lib_members.py", "tools/fix/apply_field_deobf.py", "tools/fix/apply_lib_deobf.py", "tools/fix/apply_lib_member_map.py", "tools/fix/apply_lib_member_map_global.py", "tools/fix/apply_lib_member_names.py", "tools/fix/apply_lib_shortmap.py", "tools/fix/apply_method_deobf.py", "tools/fix/build_field_map_api.py", "tools/fix/build_field_map_type.py", "tools/fix/build_shortmap.py", "tools/fix/cycle.sh", "tools/fix/declare_register_leaks.py", "tools/fix/deobf_androidx.py", "tools/fix/deobf_fields.py", "tools/fix/deobf_methods2.py", "tools/fix/fix_abstract_new.py", "tools/fix/fix_badcode_placeholders.py", "tools/fix/fix_cast_any.py", "tools/fix/fix_cast_object.py", "tools/fix/fix_cast_object2.py", "tools/fix/fix_ctor_arity.py", "tools/fix/fix_final_reassign.py", "tools/fix/fix_inlined_anon.py", "tools/fix/fix_jadx_question.py", "tools/fix/fix_jadx_warn_types.py", "tools/fix/fix_missing_classes.py", "tools/fix/fix_missing_noarg_ctor.py", "tools/fix/fix_object_new.py", "tools/fix/fix_object_vars.py", "tools/fix/fix_private_access.py", "tools/fix/fix_raw_foreach.py", "tools/fix/fix_recursive_ctor.py", "tools/fix/fix_renamed_fields.py", "tools/fix/fix_this_field_leak.py", "tools/fix/fix_type_mismatch.py", "tools/fix/fix_type_mismatch_v2.py", "tools/fix/fix_var_types_from_errors.py", "tools/fix/gen_lib_field_map.py", "tools/fix/gen_lib_member_map.py", "tools/fix/hoist_dropped_locals.py", "tools/fix/index_libs.py", "tools/fix/insert_casts.py", "tools/fix/lib_field_map.json", "tools/fix/lib_shortmap.json", "tools/fix/measure.sh", "tools/fix/parse_errors.py", "tools/fix/patch_class_access.py", "tools/fix/patch_field_visibility.py", "tools/fix/reconcile_local_types.py", "tools/fix/rename_typed_receivers.py", "tools/fix/resolve_file_local_methods.py", "tools/fix/resolve_lib_members.py", "tools/fix/resolve_register_leaks.py", "tools/fix/resolve_todo_object.py", "tools/fix/rewrite_renamed_field_refs.py", "tools/fix/shortmap.json", "tools/fix/show_errors.py", "tools/fix/unify_renamed_fields.py", "tools/fix_bridge_methods.py", "tools/fix_jadx_type_inference.py", "tools/fix_xposed_refs.py", "tools/gen_r_map.py", "tools/generate_traditional_chinese.py", "tools/generate_traditional_layouts.py", "tools/restore_androidx_internals.py", "tools/rewire_library_a_refs.py", "tools/validate_project.py"]};
 function sysWrite(i){
   var k=TWEAKS[i];if(!k)return;
-  var mode=(rootOK()?'Root':(shizukuOK()?'Shizuku':'普通权限'));
-  if(mode==='普通权限'){
-    openSheet('<h3>需要更高权限</h3><div class="sSub">'+esc(k.n)+'</div>'
-     +'<div class="note warn">'+ic('warn')+'<div>修改系统设置需要 Shizuku 或 Root。当前只有普通应用权限，命令会失败。可先到「Shizuku 授权」页完成授权。</div></div>'
-     +'<div class="btnRow"><button class="btn pri" onclick="closeSheet();go(\'#/shizuku\')">去授权</button><button class="btn" onclick="closeSheet()">取消</button></div>');
-    return;
-  }
+  if(!guardTier(2,k.n,'这是系统设置写入，Shizuku 的 ADB / Shell 权限即可执行，不需要 Root。'))return;
+  var mode=tier()>=3?'Root':'Shizuku';
   openConfirm('确认执行 · '+k.n,
-    '执行引擎：'+mode+'\n作用：'+k.d+'\n\n命令：\n'+k.c,
+    '权限档位：'+tierName(tier())+'\n执行引擎：'+mode+'\n作用：'+k.d+'\n\n命令：\n'+k.c,
     function(){
       sh(k.c,function(r){
         toast(r.ok?'已提交：'+k.n:'执行失败：'+(r.err||'未知'));
         setTimeout(function(){refreshAll(function(){if(path()==='tweaks')renderTweaks();});},700);
       },'auto');
-    },'确认写入');
+    },'确认写入','系统设置写入，重启后可能失效；不当设置可能导致耗电异常或界面突兀，建议先记录当前值。');
 }
 function renderTweaks(){
   var sy=S.sys||{},h=subHead('性能配置','#/me','<button class="btn sm" onclick="refreshAll(function(){renderTweaks()})">刷新</button>');
-  h+='<div class="wrap"><div class="note">'+ic('info')+'<div>整合 GitHub 上 Shizuku 系玩机工具的常见能力：刷新率、动画缩放、省电与性能模式、缓存冻结。状态全部只读采集；每个写入都有二次确认，重启后可能失效。</div></div>';
+  h+='<div class="wrap"><div class="tierBar"><span class="pill '+esc(tierObj(tier()).c)+'"><span class="dot"></span>'+esc(tierName(tier()))+'</span>'
+   +'<span>本页需要 Shizuku 档 · '+(canTier(2)?'已解锁 '+TIERS[1].li.length+' 项写入':'未解锁，点右上「权限档位」升级')+'</span></div>';
+  h+='<div class="note">'+ic('info')+'<div>整合 GitHub 上 Shizuku 系玩机工具的常见能力：刷新率、动画缩放、省电与性能模式、缓存冻结。状态全部只读采集；每个写入都有二次确认，重启后可能失效。</div></div>';
   h+='<div class="card"><h4>当前状态<i></i></h4>'
    +kv('峰值 / 最低刷新率',(sy.refresh||'—')+' / '+(sy.minrefresh||'—'))
    +kv('窗口 / 过渡 / 动画时长',(sy.anim||'—')+' / '+(sy.trans||'—')+' / '+(sy.duration||'—'))
@@ -3779,6 +3871,121 @@ function renderDiff(){
   $('view').innerHTML=h;
 }
 
+
+/* ================= v1.7：权限档位（三档能力矩阵） ================= */
+var TIER_CAPS=[
+  {n:'查看 CPU / GPU / 温度 / 内存 / 电池',t:1,u:'#/home'},
+  {n:'节点探测 / 节点读取 / 采集诊断',t:1,u:'#/diag'},
+  {n:'历史曲线 / 采集对比 / 报告导出',t:1,u:'#/report'},
+  {n:'完整读取 sysfs / proc / dumpsys',t:2,u:'#/probe'},
+  {n:'性能配置（刷新率 / 动画 / 省电 / 冻结器）',t:2,u:'#/tweaks'},
+  {n:'命令终端（Shizuku 引擎执行）',t:2,u:'#/term'},
+  {n:'Shizuku 增强采集（dumpsys 组）',t:2,u:'#/tier'},
+  {n:'应用权限 / 签名 / 网络与温控策略',t:2,u:'#/appinfo'},
+  {n:'CPU governor / 频率上限写入',t:3,u:'#/tune'},
+  {n:'GPU / 温控 sysfs 节点写入',t:3,u:'#/tune'},
+  {n:'性能模式 / 场景模式一键切换',t:3,u:'#/scene'},
+  {n:'以 Root 引擎执行任意命令',t:3,u:'#/term'}
+];
+function tierWhy(){
+  if(rootOK())return 'Root 已授权（'+(S.root.manager||'su')+'）· 可用最高档';
+  if(shizukuOK())return 'Shizuku 已授权且服务运行中 · 可解锁第 2 档';
+  return '未检测到 Shizuku / Root 授权 · 停留在基础档';
+}
+function tierUpgrade(min){
+  if(tierCap()<tierReal()){tierSetByNum(min);return;}
+  if(min===2)permApplyShizuku();
+  else permApplyRoot();
+}
+function permApplyShizuku(){
+  var s=shizukuState();
+  if(shizukuOK()){toast('Shizuku 已授权');return;}
+  if(!s.installed){toast('未检测到 Shizuku，正在打开下载页');try{TB.openShizukuManager();}catch(e){}return;}
+  if(!s.running){toast('Shizuku 服务未启动，正在打开管理器');openShizuku();return;}
+  reqShizuku();
+}
+function permApplyRoot(){
+  if(rootOK()){toast('Root 已授权');return;}
+  reqRoot();
+  openSheet('<h3>请在 Root 管理器里允许</h3><div class="sSub">'+esc(rootHint())+'</div>'
+   +'<div class="note warn">'+ic('warn')+'<div>授权弹窗由 Root 管理器显示。若没弹出，请手动打开管理器，在超级用户列表里把「星野调度」设为允许，再回来点「静默重检」。</div></div>'
+   +'<div class="btnRow"><button class="btn pri" onclick="closeSheet();openRootManager()">打开管理器</button>'
+   +'<button class="btn" onclick="closeSheet();probeRoot()">静默重检</button></div>');
+}
+function renderTier(){
+  var cur=tier(),real=tierReal(),cap=tierCap(),o=tierObj(cur);
+  var h=subHead('权限档位','#/me','<button class="btn sm" onclick="permRefresh();renderTier()">刷新状态</button>');
+  h+='<div class="wrap"><div class="authHero"><span class="tag">PERMISSION TIER</span>'
+   +'<b>'+esc(o.n)+'</b><p>'+esc(tierWhy())+'</p>'
+   +'<div class="az"><span>实际授权 '+esc(tierName(real))+'</span><span>上限 '+(S.tierCap==='auto'?'自动跟随':esc(tierName(Number(cap))))+'</span>'
+   +'<span>生效档位 '+cur+' / 3</span><span>已解锁 '+TIER_CAPS.filter(function(x){return x.t<=cur;}).length+' 项能力</span></div></div>';
+  h+='<div class="card"><h4>切换档位<i></i></h4><div class="btnRow">';
+  for(var i=0;i<TIERS.length;i++){
+    var T=TIERS[i],dis=T.t>real;
+    h+='<button class="btn '+(cur===T.t&&cap!=='auto'?'pri':(cur===T.t?'pri':''))+'" onclick="'+(dis?'tierUpgrade('+T.t+')':'tierSet('+T.t+')')+'">'
+     +(dis?'🔒 ':'')+esc(T.n)+'</button>';
+  }
+  h+='</div><div class="hint" style="margin-top:7px">档位按实际授权自动判定；也可以手动降档限制自己（本地安全开关，不会改变系统权限）。点 🔒 直接去升级。</div>'
+   +'<div class="btnRow"><button class="btn '+(cap==='auto'?'pri':'')+'" onclick="tierSet(\'auto\')">自动跟随授权状态</button></div></div>';
+  h+='<div class="card"><h4>能力矩阵<i></i><em>'+TIER_CAPS.length+' 项</em></h4>';
+  for(var j=0;j<TIER_CAPS.length;j++){
+    var c=TIER_CAPS[j],ok=c.t<=cur;
+    h+='<div class="diffRow"><b>'+esc(c.n)+'</b><span>'+esc(tierShort(c.t))+'</span>'
+     +'<em class="'+(ok?'diffDown':'diffFlat')+'">'+(ok?'✓ 已解锁':'🔒 未解锁')+'</em>'
+     +'<span style="cursor:pointer;color:var(--bl)" onclick="go(\''+c.u+'\')">›</span></div>';
+  }
+  h+='</div>';
+  for(var k=0;k<TIERS.length;k++){
+    var T2=TIERS[k],isCur=T2.t===cur,unlocked=T2.t<=cur;
+    h+='<div class="tierCard '+(isCur?'cur':(unlocked?'':'lock'))+'">'
+     +'<div class="tierH"><div class="ti">'+ic(T2.i)+'</div><b>'+esc(T2.n)+'</b>'
+     +'<span class="tag2">TIER '+T2.t+'</span><span class="pill '+T2.c+'"><span class="dot"></span>'+(isCur?'当前':(unlocked?'已含':'锁定'))+'</span></div>'
+     +'<div class="tierD">'+esc(T2.d)+'</div><ul>';
+    for(var z=0;z<T2.li.length;z++)h+='<li'+(unlocked?'':' class="no"')+'>'+esc(T2.li[z])+'</li>';
+    h+='</ul><div class="tierFoot"><span class="hint">'+(T2.t===1?'默认 · 无需授权':(T2.t===2?'无需 Root · 推荐':'需 su · 有风险'))+'</span>';
+    if(!unlocked)h+='<button class="btn sm" onclick="tierUpgrade('+T2.t+')">去升级</button>';
+    else if(!isCur)h+='<button class="btn sm" onclick="tierSet('+T2.t+')">限制到此档</button>';
+    h+='</div></div>';
+  }
+  h+='<div class="card"><h4>Shizuku 档专属能力<i></i><em>只读</em></h4>'
+   +'<div class="hint" style="margin-bottom:8px">一次汇总温控服务、内存、电池与显示层的 dumpsys 信息，可复制或导出。基础档不可执行，Shizuku / Root 档可用。</div>'
+   +'<div class="btnRow"><button class="btn '+(canTier(2)?'pri':'')+'" onclick="tierDeepProbe()">'
+   +(canTier(2)?'':'🔒 ')+'运行增强采集</button>'
+   +'<button class="btn" onclick="go(\'#/diag\')">采集诊断</button></div></div>';
+  h+='<div class="card"><h4>如何升档</h4>'
+   +kv('基础 → Shizuku','安装 Shizuku 并启动服务（无线调试 / 电脑 ADB / Root 均可），回来点「申请 Shizuku 授权」选「始终允许」。')
+   +kv('Shizuku → Root','需要 KernelSU / Magisk / APatch 等 Root 方案，在超级用户列表里允许本应用。')
+   +'<div class="btnRow"><button class="btn pri" onclick="permApplyShizuku()">申请 Shizuku 授权</button>'
+   +'<button class="btn" onclick="permApplyRoot()">申请 Root 授权</button></div></div>';
+  h+='<div class="note warn">'+ic('warn')+'<div>档位只控制本应用的功能解锁，不会提升或改变系统权限。Shizuku 是 ADB / Shell 级权限，写 sysfs 调频节点通常仍需 Root；所有写入都有二次确认，重启后可能失效。</div></div>';
+  h+='<div class="btnRow"><button class="btn" onclick="go(\'#/perm\')">权限中心</button>'
+   +'<button class="btn" onclick="go(\'#/shizuku\')">Shizuku 明细</button>'
+   +'<button class="btn" onclick="go(\'#/home\')">返回概览</button></div></div>';
+  $('view').innerHTML=h;
+}
+
+
+/* v1.7：Shizuku 档专属增强采集（只读） */
+function tierDeepProbe(){
+  if(!guardTier(2,'Shizuku 增强采集',
+    '一次执行多条只读 dumpsys 命令，需要 ADB / Shell 级权限；不会写入任何系统设置。'))return;
+  var cmd='echo ===DEEP===; dumpsys thermalservice 2>/dev/null | head -35; '
+    +'echo ---MEM---; dumpsys meminfo 2>/dev/null | head -28; '
+    +'echo ---BAT---; dumpsys battery 2>/dev/null | head -22; '
+    +'echo ---GPU---; dumpsys SurfaceFlinger --display-id 2>/dev/null | head -12; echo ===DEEP_END===';
+  toast('增强采集已提交…');
+  sh(cmd,function(r){
+    var txt=String(r.out||'')+(r.err?'\n[stderr] '+r.err:'');
+    if(!txt.trim())txt='（无输出，检查 Shizuku 服务是否运行）';
+    S.deepProbe=txt;
+    openSheet('<h3>Shizuku 增强采集</h3><div class="sSub">引擎 '+esc(r.mode||'auto')
+      +' · 退出码 '+esc(r.code)+' · '+txt.length+' 字符 · 全部只读</div>'
+      +'<pre class="code">'+esc(txt.slice(0,9000))+'</pre>'
+      +'<div class="btnRow"><button class="btn pri" onclick="copyStr('+jsq(txt.slice(0,9000))+')">复制</button>'
+      +'<button class="btn" onclick="dlSave(\'Shizuku增强采集\',S.deepProbe,\'txt\')">导出</button>'
+      +'<button class="btn" onclick="closeSheet()">关闭</button></div>');
+  },'auto');
+}
 /* ================= 启动 ================= */
 function boot(){
   loadScenes();loadMode();loadBinds();loadPerm();
@@ -3790,6 +3997,8 @@ function boot(){
   try{S.lowPower=localStorage.getItem('scenelite_lowpower')==='1';}catch(e){S.lowPower=false;}
   try{S.nodeFavs=JSON.parse(localStorage.getItem('scenelite_nodefavs')||'[]');}catch(e){S.nodeFavs=[];}
   if(!Array.isArray(S.nodeFavs))S.nodeFavs=[];
+  try{S.tierCap=localStorage.getItem('scenelite_tiercap')||'auto';}catch(e){S.tierCap='auto';}
+  if(S.tierCap!=='auto'){S.tierCap=Math.min(3,Math.max(1,Number(S.tierCap)||3));}
   applyTheme();
   try{TB.setThemeColor(S.theme==='light'?'#E6EDFA':S.theme==='night'?'#000000':'#0D1526');}catch(e){}
   shizukuState();

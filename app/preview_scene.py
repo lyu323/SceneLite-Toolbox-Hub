@@ -498,6 +498,7 @@ SHOTS = [
     ("#/upstream", "/data/workspace/星野调度_上游核心.png"),
     ("#/perf", "/data/workspace/星野调度_体验设置.png"),
     ("#/diff", "/data/workspace/星野调度_采集对比.png"),
+    ("#/tier", "/data/workspace/星野调度_权限档位.png"),
 ]
 print("=== screenshots ===")
 for h, p in SHOTS:
@@ -514,7 +515,7 @@ PAGES = ["#/home", "#/tune", "#/monitor", "#/scene", "#/me", "#/nodes", "#/term"
          "#/appinfo", "#/files", "#/freqs", "#/probe",
          "#/diag", "#/node", "#/history",
          "#/tweaks", "#/ecosystem", "#/upstream",
-         "#/perf", "#/diff"]
+         "#/perf", "#/diff", "#/tier"]
 CHECK = r"""
 <script>
 (function(){
@@ -701,6 +702,32 @@ CHECK = r"""
     if(!patchMetrics())ERR.push('patchMetrics failed');
     debounce('unit',function(){},10);
   });
+  safe('tier',function(){
+    go('#/tier');renderTier();tierWhy();
+    if(real>=2){tierDeepProbe();closeSheet();}
+    if(typeof tierDeepProbe!=='function')ERR.push('deep probe missing');
+    if(!TIER_CAPS.length||TIER_CAPS.length<10)ERR.push('tier caps too few');
+    var real=tierReal();
+    if(!canTier(1))ERR.push('tier1 should always pass');
+    tierSet(1);
+    if(tier()!==1)ERR.push('tierSet(1) failed: '+tier());
+    if(guardTier(2,'冒烟测试'))ERR.push('guardTier(2) leaked at basic');
+    if(guardTier(3,'冒烟测试'))ERR.push('guardTier(3) leaked at basic');
+    closeSheet();
+    sysWrite(0);closeSheet();          // 基础档应被拦下
+    termRun();closeSheet();            // 基础档终端应被拦下
+    tierSet(2);
+    if(tier()!==Math.min(2,real))ERR.push('tierSet(2) failed');
+    if(real>=2&&!guardTier(2,'冒烟测试'))ERR.push('guardTier(2) blocked at shizuku');
+    if(real<3&&guardTier(3,'冒烟测试'))ERR.push('guardTier(3) leaked at shizuku');
+    closeSheet();
+    if(real>=3){tierSet(3);if(!guardTier(3,'冒烟测试'))ERR.push('guardTier(3) blocked at root');closeSheet();}
+    tierSet('auto');
+    if(tier()!==real)ERR.push('tier auto restore failed: '+tier()+' vs '+real);
+    go('#/perm');renderPerm();permPick('shizuku');
+    if(S.tierCap!==2&&tierReal()>=2)ERR.push('permPick shizuku not linked to tier');
+    tierSet('auto');go('#/home');
+  });
   safe('csv',function(){if(reportCsv().indexOf('项目,数值')<0)ERR.push('csv bad');
     if(networkText().indexOf('网络与连接')<0)ERR.push('network text bad');});
   safe('rootmgr',function(){openRootManager();});
@@ -757,6 +784,9 @@ CHECK = r"""
       if(Math.abs(S.gpu.temp-38.5)>0.2)ERR.push('gpu temp wrong: '+S.gpu.temp);
       if(S.sys.refresh!=='120.0')ERR.push('sys refresh wrong: '+S.sys.refresh);
       if(CORE_TOTAL!==4380)ERR.push('core total wrong: '+CORE_TOTAL);
+      if(tier()!==tierReal())ERR.push('tier not auto after smoke');
+      if(!TIER_CAPS.filter(function(x){return x.t===2;}).length)ERR.push('shizuku caps missing');
+      if(!TIER_CAPS.filter(function(x){return x.t===3;}).length)ERR.push('root caps missing');
       if((S.snapshots||[]).length<2)ERR.push('snapshots empty');
       if(!(S.collectCount>0))ERR.push('collect count zero');
       if(S.collectBusy)ERR.push('collect lock stuck');
